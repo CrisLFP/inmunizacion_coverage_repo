@@ -1,0 +1,734 @@
+---
+title: "descriptive outputs"
+author: "SFA- CFP"
+format: html
+---
+```{r}
+rm(list = ls()); gc()
+```
+
+
+```{r message=F}
+#| message: false
+library(haven)                 
+library(readr)                 
+library(tidyverse)            
+library(lubridate)             
+library(gtsummary)        
+```
+
+# Load data
+
+```{r}
+COHORTE_VAC_min <- readRDS("COHORTE_VAC_min.RDS")
+```
+
+
+```{r}
+#| label: data preparation
+
+COHORTE_VAC_min <-  COHORTE_VAC_min |> 
+
+  mutate(AÑO = year(FECHA_NACIMIENTO),
+         
+         AÑO = as.numeric(AÑO)) %>% 
+  
+  mutate(REG_RES = as.factor(REG_RES),
+         
+         REG_RES = fct_recode(REG_RES,
+                              "Arica y Parinacota"     = "15", 
+                              "Tarapaca"               = "1",
+                              "Antofagasta"            = "2",
+                              "Atacama"                = "3",
+                              "Coquimbo"               = "4",
+                              "Valparaíso"             = "5",
+                              "Lib. Bernardo Ohiggins" = "6",
+                              "Maule"                  = "7",
+                              "Biobío"                 = "8",
+                              "Ñuble"                  = "16",
+                              "Araucanía"              = "9",
+                              "Los Ríos"               = "14",
+                              "Los Lagos"              = "10",
+                              "Aysén"                  = "11",
+                              "Magallanes"             = "12",
+                              "Metropolitana"          = "13")) |> 
+  
+  mutate(
+    
+    ZONA = case_when(
+      REG_RES %in% c("Arica y Parinacota", "Tarapaca", "Antofagasta") ~ "Far North",
+      
+      REG_RES %in% c("Atacama", "Coquimbo")                           ~ "Near North",
+      
+      REG_RES %in% c("Valparaíso", "Metropolitana",
+                   "Lib. Bernardo Ohiggins")                          ~ "Central",
+      
+      REG_RES %in% c("Maule", "Ñuble", "Biobío")                      ~ "South-Central",
+      
+      REG_RES %in% c("Araucanía","Los Ríos", "Los Lagos")             ~ "South",
+      
+      REG_RES %in% c("Aysén", "Magallanes")                           ~ "Southernmost")
+    ) 
+
+
+## order geographic names
+orden_regiones <- c(
+  # Norte
+  "Arica y Parinacota", "Tarapaca", "Antofagasta", "Atacama", "Coquimbo",
+  # Centro
+  "Valparaíso", "Metropolitana", "Lib. Bernardo Ohiggins", "Maule",
+  # Sur
+  "Ñuble", "Biobío", "Araucanía", "Los Lagos", "Los Ríos",
+  # Austral
+  "Aysén", "Magallanes"
+)
+
+orden_zonas <- c(
+  "Far North", "Near North", "Central",
+  "South-Central", "South", "Southernmost"
+)
+
+
+COHORTE_VAC_min <- COHORTE_VAC_min |> 
+  mutate(REG_RES  = factor(REG_RES,  levels = orden_regiones),
+         ZONA     = factor(ZONA,     levels = orden_zonas)) 
+```
+
+# descriptive table
+
+```{r}
+
+cohort_descript <- COHORTE_VAC_min |> 
+  
+  mutate(across(c(TUBERCULOSIS, POLIOMIELITIS, SRP),
+                ~ factor(if_else(is.na(.x), "sin dosis", "con dosis"),
+                levels = c("con dosis", "sin dosis")))) |> 
+  
+  mutate(across(c(POLIOMIELITIS, SRP),
+                ~ replace(.x, AÑO == 2022, NA)))
+
+tbl_summary(
+  data = cohort_descript |> select(SEXO, ZONA, TUBERCULOSIS, POLIOMIELITIS, SRP, AÑO),
+  by = AÑO,
+  type = c(TUBERCULOSIS, POLIOMIELITIS, SRP) ~ "categorical",
+  label = list(TUBERCULOSIS  ~ "BCG (Tuberculosis)",
+               POLIOMIELITIS ~ "Poliomielitis",
+               SRP           ~ "SRP"),
+  statistic = list(all_categorical() ~ "{n} ({p}%)"),
+  missing = "ifany",
+  missing_text = "no evaluable"
+) |>
+  add_overall(last = TRUE, col_label = "**Total**  \nN = {N}")
+
+rm(cohort_descript)
+```
+
+```{r}
+#| label: identification zero doses
+
+cohort_zd <- COHORTE_VAC_min |> 
+  mutate(
+    ZERO_DOSIS = if_all(c(TUBERCULOSIS, POLIOMIELITIS, SRP), is.na),
+    ZERO_DOSIS = factor(if_else(ZERO_DOSIS, "Zero dosis", "Al menos una dosis"),
+                        levels = c("Al menos una dosis", "Zero dosis"))
+  )
+
+# check by year
+cohort_zd |> count(AÑO, ZERO_DOSIS)
+```
+
+# descriptive preparation
+
+```{r}
+#| eval: true
+#| label: cargar datos
+
+COHORTE_VAC_data <- COHORTE_VAC_min |> 
+
+  ## pivot data for ggplot, use later
+  pivot_longer(
+    
+    cols = c(TUBERCULOSIS, POLIOMIELITIS, SRP),
+
+    names_to = "PATÓGENO",
+
+    values_to = "FECHA_VAC") %>% 
+  
+  mutate(VACUNA = ifelse(is.na(FECHA_VAC), 0, 1)) 
+
+## orden vector
+orden_patogeno <-  c("TUBERCULOSIS", "POLIOMIELITIS", "SRP")
+
+
+COHORTE_VAC_data  <- COHORTE_VAC_data  |> 
+  mutate(PATÓGENO = factor(PATÓGENO, levels = orden_patogeno))
+```
+
+```{r}
+#| label: identification indigenous population, by year
+#| eval: true
+
+ppoo_cohort <- COHORTE_VAC_min  |> 
+  mutate(AÑO = year(FECHA_NACIMIENTO)) |>
+  group_by(AÑO, REG_RES, SEXO, PERTENENCIA) |> 
+  summarise(n = n(),
+            .groups = "drop") 
+
+stopifnot(sum(ppoo_cohort$n) == nrow(COHORTE_VAC_min))
+
+
+ppoo_cohort_1 <- ppoo_cohort |> 
+  group_by(AÑO, REG_RES, PERTENENCIA) |> 
+  summarise(n = sum(n),
+            .groups = "drop") 
+
+stopifnot(sum(ppoo_cohort_1$n) == nrow(COHORTE_VAC_min)) ## check
+
+
+ppoo_cohort_2 <- ppoo_cohort_1 |> 
+  group_by(AÑO, PERTENENCIA) |> 
+  summarise(n = sum(n),
+            .groups = "drop") 
+
+stopifnot(sum(ppoo_cohort_2$n) == nrow(COHORTE_VAC_min)) ## check
+
+
+## proportion
+ppoo_cohort_2_wide <- ppoo_cohort_2 |>  
+  pivot_wider(
+    names_from = "PERTENENCIA",
+    values_from = "n"
+  ) |> 
+  mutate(total = `0` + `1`,
+         prop = (`1`/total)*100) 
+
+
+# population by year
+den_AÑO <- COHORTE_VAC_min|> 
+  mutate(AÑO = year(FECHA_NACIMIENTO)) %>% 
+  group_by(AÑO) |> 
+  summarise(
+    total = n(),
+    .groups = "drop")
+  
+stopifnot(nrow(COHORTE_VAC_min) == sum(den_AÑO$total)) # check
+```
+
+# descriptive analysis
+
+## by vaccine and year
+
+```{r}
+#| eval: true
+
+cob_año <- COHORTE_VAC_data %>% 
+
+  group_by(AÑO, PATÓGENO, PERTENENCIA) %>% 
+  
+  summarise(num = sum(VACUNA),
+            den = n(),
+            .groups = "drop") %>% 
+  
+  mutate(COBERTURA = round(num/den, 4)*100,
+         PERTENENCIA = as.factor(PERTENENCIA),
+
+         PERTENENCIA = fct_recode(PERTENENCIA,
+                                  "No pertenece" = "0",
+                                  "Pertenece" = "1")) |> 
+    mutate(PATÓGENO = factor(PATÓGENO, 
+                             levels = c("TUBERCULOSIS", "POLIOMIELITIS", "SRP")))
+
+rev_1 <- cob_año |>
+
+  group_by(PATÓGENO) |>
+
+  summarise(den_total = sum(den),    
+            num_total = sum(num),
+            prop = num_total /den_total)   
+
+
+## check
+stopifnot(rev_1$den_total[1] == nrow(COHORTE_VAC_min))
+stopifnot(rev_1$den_total[2] == nrow(COHORTE_VAC_min))
+stopifnot(rev_1$den_total[3] == nrow(COHORTE_VAC_min))
+
+
+
+## ccalculate vartiations by uear between populations
+dif_anio <- cob_año |>
+  filter(!(PATÓGENO %in% c("POLIOMIELITIS", "SRP") & AÑO == 2022)) |> 
+  group_by(AÑO, PATÓGENO) |>
+  summarise(
+    cob_ind   = COBERTURA[PERTENENCIA == "Pertenece"],
+    cob_noind = COBERTURA[PERTENENCIA == "No pertenece"],
+    brecha_pp = cob_ind - cob_noind,
+    .groups = "drop"
+  )
+```
+
+
+```{r}
+#| label: plot 1
+#| eval: true
+#| fig-width: 10
+#| fig-height: 4
+
+
+## english vector names
+patogeno_en <- c(
+  "TUBERCULOSIS"  = "BCG",
+  "POLIOMIELITIS" = "Hexavalent",
+  "SRP"           = "MMR"
+)
+
+
+cob_año %>% 
+  filter(!(PATÓGENO == "SRP" & AÑO == 2022),
+         !(PATÓGENO == "POLIOMIELITIS" & AÑO == 2022)) %>% 
+  droplevels() %>% 
+  ggplot(aes(x = factor(AÑO), 
+             y = COBERTURA,
+             color = PERTENENCIA, 
+             shape = PERTENENCIA,
+             group = PERTENENCIA)) +
+  
+  geom_line(linewidth = 0.35, 
+            alpha = 0.7, 
+            position = position_dodge(width = 0.4)) +
+  
+  geom_point(size = 1.8, 
+             alpha = 0.9,
+             position = position_dodge(width = 0.4)) +
+  
+  facet_grid(. ~ PATÓGENO,
+             scales = "free_y",
+             labeller = labeller(PATÓGENO = patogeno_en)) +
+  
+  coord_cartesian(ylim = c(70, 100)) +                       # limites eje Y
+  
+  scale_color_manual(values = c("No pertenece" = "#4C72B0",
+                                "Pertenece"    = "#C44E52"),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  
+  scale_shape_manual(values = c("No pertenece" = 16,
+                                "Pertenece"    = 17),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  
+  labs(x        = "Year",
+       y        = "%",
+       color    = "Indigenous status",
+       shape    = "Indigenous status") +
+  
+  theme_minimal(base_size = 10) +
+  
+  theme(legend.position  = "bottom",
+        panel.grid.minor = element_blank(),
+        panel.spacing.x  = unit(0.15, "lines"),
+        strip.text.x     = element_text(size = 7, angle = 0, hjust = 0.5),
+        axis.text.x      = element_text(size = 7, angle = 0, vjust = 0.5)
+        )
+
+## save plot
+ ggsave(filename = "1_cob_vacuna_año_simple_eng.png", width = 10, height = 6, plot = last_plot(), dpi = 600)
+ ggsave(filename = "1_cob_vacuna_año_simple_eng.pdf", width = 10, height = 6, plot = last_plot(), dpi = 600)
+ ggsave(plot = get_last_plot(), filename = "1_cob_vacuna_año_simple_eng.eps", device = cairo_ps,
+       fallback_resolution = 600, dpi = 600, width = 10, height = 6, units = "in")
+```
+
+## By vaccine, year and sex
+
+```{r}
+#| eval: true
+
+
+cob_año_sex <- COHORTE_VAC_data %>%
+  filter(SEXO != "NO INFORMADO") %>% 
+  group_by(AÑO, PATÓGENO, PERTENENCIA, SEXO) %>% 
+  summarise(num = sum(VACUNA),
+            den = n(),
+            .groups = "drop") %>% 
+  mutate(COBERTURA = round(num/den, 4)*100,
+         PERTENENCIA = as.factor(PERTENENCIA),
+         PERTENENCIA = fct_recode(PERTENENCIA,
+                                  "No pertenece" = "0",
+                                  "Pertenece" = "1")) |> 
+  mutate(PATÓGENO = factor(PATÓGENO, 
+                             levels = c("TUBERCULOSIS", "POLIOMIELITIS", "SRP")))
+```
+
+```{r}
+#| label: plot 2
+#| eval: true
+#| fig-height: 5
+#| fig-width: 10
+
+
+## english vector name
+sexo_en <- c(
+  "HOMBRE" = "Male",
+  "MUJER"  = "Female"
+)
+
+
+cob_año_sex %>% 
+  filter(!(PATÓGENO == "SRP" & AÑO == 2022),
+         !(PATÓGENO == "POLIOMIELITIS" & AÑO == 2022)) %>% 
+  droplevels() %>% 
+  ggplot(aes(x = factor(AÑO), 
+             y = COBERTURA,
+             color = PERTENENCIA, 
+             shape = PERTENENCIA,
+             group = PERTENENCIA)) +
+  
+  geom_line(linewidth = 0.35, 
+            alpha = 0.7, 
+            position = position_dodge(width = 0.4)) +
+  
+  geom_point(size = 1.8, 
+             alpha = 0.9,
+             position = position_dodge(width = 0.4)) +
+  
+  facet_grid(SEXO ~ PATÓGENO,
+             labeller = labeller(SEXO = sexo_en, PATÓGENO = patogeno_en)) +
+  
+  coord_cartesian(ylim = c(70, 100)) +
+  
+  scale_color_manual(values = c("No pertenece" = "#4C72B0",
+                                "Pertenece"    = "#C44E52"),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  
+  scale_shape_manual(values = c("No pertenece" = 16,
+                                "Pertenece"    = 17),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  
+  labs(x        = "Year",
+       y        = "%",
+       color    = "Indigenous status",
+       shape    = "Indigenous status") +
+  
+  theme_minimal(base_size = 10) +
+  
+  theme(legend.position  = "bottom",
+        panel.grid.minor = element_blank(),
+        panel.spacing.x  = unit(0.15, "lines"),
+        strip.text.x     = element_text(size = 7, angle = 0, hjust = 0.5),
+        strip.text.y     = element_text(size = 7),
+        axis.text.x      = element_text(size = 7, angle = 0, vjust = 0.5))
+
+ ggsave(filename = "2_cob_vacuna_año_sex_eng.png", width = 10, height = 6, plot = last_plot(), dpi = 600)
+ ggsave(filename = "2_cob_vacuna_año_sex_eng.pdf", width = 10, height = 6, plot = last_plot(), dpi = 600)
+  ggsave(plot = get_last_plot(), filename = "2_cob_vacuna_año_sex_eng.eps", device = cairo_ps,
+       fallback_resolution = 600, dpi = 600, width = 10, height = 6, units = "in")
+```
+
+## By vaccine, region and year
+
+```{r}
+#| eval: true
+
+
+cob_año_reg <- COHORTE_VAC_data %>%
+  filter(!is.na(REG_RES)) %>% 
+  group_by(AÑO, PATÓGENO, PERTENENCIA, REG_RES) %>% 
+  summarise(num = sum(VACUNA),
+            den = n(),
+            .groups = "drop") %>% 
+  mutate(COBERTURA = round(num/den, 4)*100,
+         PERTENENCIA = as.factor(PERTENENCIA),
+         PERTENENCIA = fct_recode(PERTENENCIA,
+                                  "No pertenece" = "0",
+                                  "Pertenece"    = "1")) 
+
+cob_año_reg <- cob_año_reg %>%
+  mutate(PATÓGENO = factor(PATÓGENO, 
+                             levels = c("TUBERCULOSIS", "POLIOMIELITIS", "SRP")))
+```
+
+```{r}
+#| label: plot 3
+#| eval: true
+
+
+pd <- position_dodge(width = 0.4)
+
+cob_año_reg %>% 
+  filter(!REG_RES %in% c("99")) %>% 
+  filter(!(PATÓGENO == "SRP" & AÑO == 2022),
+         !(PATÓGENO == "POLIOMIELITIS" & AÑO == 2022)) %>% 
+  droplevels() %>% 
+  ggplot(aes(x = factor(AÑO), 
+             y = COBERTURA,
+             color = PERTENENCIA, 
+             shape = PERTENENCIA,
+             group = PERTENENCIA)) +
+  geom_line(linewidth = 0.35, 
+            alpha = 0.7, 
+            position = pd) +
+  geom_point(size = 1.8, 
+             alpha = 0.9,
+             position = position_dodge(width = 0.4)) +
+  
+  facet_grid(PATÓGENO ~ REG_RES,
+             labeller = labeller(PATÓGENO = patogeno_en)) +
+  
+  scale_color_manual(values = c("No pertenece" = "#4C72B0",
+                                "Pertenece"    = "#C44E52"),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  
+  scale_shape_manual(values = c("No pertenece" = 16,
+                                "Pertenece"    = 17),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  
+  labs(x        = "Year",
+       y        = "%",
+       color    = "Indigenous status",
+       shape    = "Indigenous status") +
+  
+  theme_minimal(base_size = 9) +
+  
+  theme(legend.position = "bottom",
+        panel.grid.minor = element_blank(),
+        panel.spacing.x = unit(0.15, "lines"),
+        strip.text.x = element_text(size = 7, angle = 90, hjust = 0),
+        axis.text.x = element_text(size = 6, angle = 90, vjust = 0.5)
+        )
+
+ ggsave(filename = "3_cob_vacuna_año_regeng.png", width = 17, height = 7, plot = last_plot(), dpi = 600)
+ ggsave(filename = "3_cob_vacuna_año_regeng.pdf", width = 17, height = 7, plot = last_plot(), dpi = 600)
+ggsave(plot = get_last_plot(), filename = "3_cob_vacuna_año_regeng.eps", device = cairo_ps,
+       fallback_resolution = 600, dpi = 600, width = 17, height = 7, units = "in")
+```
+
+## By vaccine, macrozone and year
+
+```{r}
+#| eval: true
+
+
+cob_año_zona <- COHORTE_VAC_data %>%
+  filter(!is.na(REG_RES)) %>% 
+  group_by(AÑO, PATÓGENO, PERTENENCIA, ZONA) %>% 
+  summarise(num = sum(VACUNA),
+            den = n(),
+            .groups = "drop") |> 
+  mutate(COBERTURA = round(num/den, 4)*100,
+         PERTENENCIA = as.factor(PERTENENCIA),
+         PERTENENCIA = fct_recode(PERTENENCIA,
+                                  "No pertenece" = "0",
+                                  "Pertenece"    = "1"))
+
+cob_año_zona <- cob_año_zona %>%
+  mutate(ZONA = factor(ZONA, levels = orden_zonas))
+
+stopifnot(sum(cob_año_reg$num) == sum(cob_año_zona$num))
+stopifnot(sum(cob_año_reg$den) == sum(cob_año_zona$den))
+
+
+## dif por macrozona.
+dif_zona <- cob_año_zona |>
+  group_by(AÑO, PATÓGENO, ZONA) |>
+  summarise(
+    cob_ind   = COBERTURA[PERTENENCIA == "Pertenece"],
+    cob_noind = COBERTURA[PERTENENCIA == "No pertenece"],
+    brecha_pp = cob_ind - cob_noind,
+    .groups = "drop"
+  )
+
+## save excel
+writexl::write_xlsx(dif_zona, path = "diferencias_zonas.xlsx")
+```
+
+```{r}
+#| eval: true
+#| fig-width: 10
+#| label: plot 4
+
+
+cob_año_zona %>% 
+  filter(!(PATÓGENO == "SRP" & AÑO == 2022),
+         !(PATÓGENO == "POLIOMIELITIS" & AÑO == 2022)) %>% 
+  droplevels() %>% 
+  ggplot(aes(x = factor(AÑO), 
+             y = COBERTURA,
+             color = PERTENENCIA, 
+             shape = PERTENENCIA,
+             group = PERTENENCIA)) +
+  geom_line(linewidth = 0.35, 
+            alpha = 0.7, 
+            position = pd) +
+  geom_point(size = 1.8, 
+             alpha = 0.9,
+             position = position_dodge(width = 0.4)) +
+  
+  facet_grid(PATÓGENO ~ ZONA,
+             scales = "free_y",
+             labeller = labeller(PATÓGENO = patogeno_en)) +
+  
+  coord_cartesian(ylim = c(75, 100)) + 
+  
+  scale_color_manual(values = c("No pertenece" = "#4C72B0",
+                                "Pertenece"    = "#C44E52"),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  
+  scale_shape_manual(values = c("No pertenece" = 16,
+                                "Pertenece"    = 17),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  
+  labs(x        = "Year",
+       y        = "%",
+       color    = "Indigenous status",
+       shape    = "Indigenous status") +
+  
+  theme_minimal(base_size = 9) +
+  
+  theme(legend.position = "bottom",
+        panel.grid.minor = element_blank(),
+        panel.spacing.x = unit(0.15, "lines"),
+        strip.text.x = element_text(size = 7, angle = 0, hjust = 0.5),
+        axis.text.x = element_text(size = 7, angle = 0, vjust = 0.5)
+        )
+
+ ggsave(filename = "4_cob_vacuna_año_zona.png", width = 11, height = 6, plot = last_plot(), dpi = 600)
+ ggsave(filename = "4_cob_vacuna_año_zona.pdf", width = 11, height = 6, plot = last_plot(), dpi = 600)
+ ggsave(plot = get_last_plot(), filename = "4_cob_vacuna_año_zona.eps", device = cairo_ps,
+       fallback_resolution = 600, dpi = 600, width = 11, height = 6, units = "in")
+```
+
+```{r}
+#| label: plot with chile map
+#| fig-width: 12
+
+library(chilemapas)
+library(sf)
+library(patchwork)
+
+
+
+datos_plot <- cob_año_zona %>% 
+  filter(!(PATÓGENO == "SRP" & AÑO == 2022),
+         !(PATÓGENO == "POLIOMIELITIS" & AÑO == 2022)) %>% 
+  droplevels()
+
+p_datos <- datos_plot %>% 
+  ggplot(aes(x = factor(AÑO), 
+             y = COBERTURA,
+             color = PERTENENCIA, 
+             shape = PERTENENCIA,
+             group = PERTENENCIA)) +
+  geom_line(linewidth = 0.35, alpha = 0.7, position = pd) +
+  geom_point(size = 1.8, alpha = 0.9,
+             position = position_dodge(width = 0.4)) +
+  facet_grid(PATÓGENO ~ ZONA,
+             scales = "free_y",
+             labeller = labeller(PATÓGENO = patogeno_en)) +
+  coord_cartesian(ylim = c(75, 100)) + 
+  scale_color_manual(values = c("No pertenece" = "#4C72B0",
+                                "Pertenece"    = "#C44E52"),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  scale_shape_manual(values = c("No pertenece" = 16,
+                                "Pertenece"    = 17),
+                     labels = c("No pertenece" = "Non-indigenous",
+                                "Pertenece"    = "Indigenous")) +
+  labs(x = "Year", y = "%",
+       color = "Indigenous status",
+       shape = "Indigenous status") +
+  theme_minimal(base_size = 9) +
+  theme(legend.position = "bottom",
+        panel.grid.minor = element_blank(),
+        panel.spacing.x = unit(0.15, "lines"),
+        strip.text.x = element_blank(),          
+        axis.text.x = element_text(size = 7, angle = 0, vjust = 0.5))
+
+
+
+# 2. Chile map by macrozone
+
+niveles_zona <- levels(datos_plot$ZONA)   
+
+regiones <- mapa_comunas %>% 
+  filter(!codigo_comuna %in% c("05201", "05104")) %>%   # no include Chile islands
+  generar_regiones() %>% 
+  st_as_sf() %>% 
+  st_transform(32719) %>%                 
+  st_simplify(dTolerance = 2000) %>% 
+  mutate(cod = as.integer(codigo_region),
+         ZONA = case_when(
+           cod %in% c(15, 1, 2)   ~ "Far North",
+           cod %in% c(3, 4)       ~ "Near North",
+           cod %in% c(5, 13, 6)   ~ "Central",
+           cod %in% c(7, 16, 8)   ~ "South-Central",
+           cod %in% c(9, 14, 10)  ~ "South",
+           cod %in% c(11, 12)     ~ "Southernmost")) %>% 
+  st_cast("MULTIPOLYGON")
+
+
+xy <- as.data.frame(st_coordinates(regiones)) %>% 
+  mutate(zona_region = regiones$ZONA[L3],
+         grupo = paste(L3, L2, L1),
+         x = -Y,
+         y =  X)
+
+
+mapa_panel <- tidyr::expand_grid(ZONA = factor(niveles_zona, levels = niveles_zona), xy) %>% 
+  mutate(destacado = zona_region == ZONA)
+
+p_mapa <- ggplot(mapa_panel, aes(x, y, group = grupo, fill = destacado)) +
+  geom_polygon(colour = NA) +
+  scale_fill_manual(values = c(`TRUE` = "grey20", `FALSE` = "grey85"),
+                    guide = "none") +
+  facet_grid(. ~ ZONA) +
+  coord_cartesian(expand = FALSE) +
+  theme_void(base_size = 9) +                       
+  theme(panel.spacing.x = unit(0.15, "lines"),      
+        strip.text = element_text(size = 7, margin = margin(b = 3)))
+
+
+p_final <- p_mapa / p_datos +
+  plot_layout(heights = c(1, 12))
+
+p_final
+
+
+ggsave(filename = "5_cob_vacuna_año_zona_mapa.png", plot = get_last_plot(), dpi = 600, width = 12, height = 7)
+ggsave(filename = "5_cob_vacuna_año_zona_mapa.pdf", plot = get_last_plot(), dpi = 600, width = 12, height = 7)
+ ggsave(plot = get_last_plot(), filename = "5_cob_vacuna_año_zona_mapa.eps", device = cairo_ps,
+       fallback_resolution = 600, dpi = 600, width = 12, height = 7, units = "in")
+```
+
+# Coverage resume
+
+```{r}
+#| label: coverage resumen data
+
+
+res_cob_año_zona <- cob_año_zona |> 
+  filter(!(PATÓGENO == "SRP" & AÑO == 2022),
+         !(PATÓGENO == "POLIOMIELITIS" & AÑO == 2022)) |> 
+  group_by(PATÓGENO, ZONA, PERTENENCIA) |> 
+  summarise(
+    prom_cobertura = mean(COBERTURA),
+    .groups = "drop"
+  )
+
+ writexl::write_xlsx(res_cob_año_zona, path = "promedios_cobertura_zona.xlsx")
+
+res_dif_zona <- dif_zona |> 
+    filter(!(PATÓGENO == "SRP" & AÑO == 2022),
+           !(PATÓGENO == "POLIOMIELITIS" & AÑO == 2022)) |> 
+    group_by(PATÓGENO, ZONA) |> 
+  summarise(
+    prom_brecha = mean(brecha_pp),
+    .groups = "drop"
+  )
+
+ writexl::write_xlsx(res_dif_zona, path = "dif_promedios_cobertura_zona.xlsx")
+```

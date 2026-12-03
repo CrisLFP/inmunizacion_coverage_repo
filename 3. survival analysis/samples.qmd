@@ -1,0 +1,515 @@
+---
+title: "sampling for models"
+author: "CFP"
+format:
+  html:
+   embed-resources: true   # add to html file tables and figures
+editor: visual
+bibliography: packages.bib # bibliography file with the packages used in this analysis
+nocite: '@*'               # add bibliography in the last title, and no in the text (@ format)
+---
+
+```{r}
+#| label: clean session
+#| include: false
+
+rm(list = ls()); gc()
+```
+
+```{r}
+#| label: libraries
+#| include: false
+#| message: false
+     
+library(gtsummary)  
+library(tidyverse)
+library(survminer)    
+library(survival)              
+```
+
+```{r}
+#| label: load data
+#| eval: false
+#| include: false
+
+cohort2_analisis <- readRDS("~/Documents/GitHub/PPOO_FII_ESP_UCh/cohort2_analisis.rds")
+```
+
+```{r}
+#| label: pop proportions
+#| eval: false
+#| include: false
+#| 
+proporciones <- cohort2_analisis %>%
+  
+  mutate(PERTENENCIA = as.factor(PERTENENCIA)) %>% 
+  
+  select(PERTENENCIA, REG_RES, AÑO_COHORTE) %>%
+  
+  pivot_longer(cols = everything(), 
+               names_to = "Variable", 
+               values_to = "Nivel") %>%
+  
+  count(Variable, Nivel) %>%
+  
+  group_by(Variable) %>%
+  
+  mutate(prop_pob = n / sum(n)) %>%
+  
+  ungroup() %>%
+  
+  mutate(nivel_final = paste(Variable, Nivel, sep = " = ")) %>%
+  
+  select(nivel = nivel_final, prop_pob)
+```
+
+```{r}
+#| label: sampling 1% of the data for models
+#| eval: false
+#| include: false
+
+
+# sampling 1%
+
+set.seed(1989) ## for reproducibility
+
+sample1_cohort2_analisis <- cohort2_analisis %>%
+  
+  ## variable to keep proportions
+  group_by(PERTENENCIA, AÑO_COHORTE, REG_RES) %>% 
+  
+  ## extract sample
+  slice_sample(prop = 0.01) %>% 
+  
+  # ungroup the datap
+  ungroup()
+```
+
+```{r}
+#| eval: false
+#| include: false
+#|  
+# check proportions of the sample
+sample1_proporciones <- sample1_cohort2_analisis %>%
+  
+  mutate(PERTENENCIA = as.factor(PERTENENCIA)) %>% 
+  
+  select(PERTENENCIA, REG_RES, AÑO_COHORTE) %>%
+  
+  pivot_longer(cols = everything(), 
+               names_to = "Variable", 
+               values_to = "Nivel") %>%
+  
+  count(Variable, Nivel) %>%
+  
+  group_by(Variable) %>%
+  
+  mutate(prop_sample = n / sum(n)) %>%
+  
+  ungroup() %>%
+  
+  mutate(nivel_final = paste(Variable, Nivel, sep = " = ")) %>%
+  
+  select(nivel = nivel_final, prop_sample)
+
+
+proporciones <- left_join(proporciones, sample1_proporciones, by = "nivel") 
+```
+
+```{r}
+#| eval: false
+#| include: false
+ saveRDS(object = sample1_cohort2_analisis, file = "sample1_cohort2_analisis.rds")
+```
+
+```{r}
+#| eval: false
+#| include: false
+sample1_cohort2_analisis <- readRDS("sample1_cohort2_analisis.rds")
+```
+
+```{r}
+#| label: long data
+#| eval: false
+#| include: false
+
+
+sample1_cohort2_long <- sample1_cohort2_analisis %>%
+  
+  pivot_longer(
+    cols = matches("^(time|status)_"), 
+    
+    names_to = c(".value", "ESQUEMA"), 
+    
+    names_sep = "_mes_" )     %>%          
+  
+  filter(time >= 0)  %>% 
+  
+  mutate(
+    
+    REG_RES     = as.factor(REG_RES),
+    PERTENENCIA = as.factor(PERTENENCIA),
+         
+    REG_RES = recode(REG_RES,
+                          "1" = "Tarapacá",
+                          "2" = "Antofagasta",
+                          "3" = "Atacama",
+                          "4" = "Coquimbo",
+                          "5" = "Valparaíso",
+                          "6" = "Región del Libertador Gral. Bernardo O'higgins",
+                          "7" = "Maule",
+                          "8" = "Bio-Bío",
+                          "9" = "Araucanía",
+                          "10" = "Los Lagos",
+                          "11" = "Aisén del Gral. Carlos Ibañez del Campo",
+                          "12" =  "Magallanes",
+                          "13" = "Metropolitana",
+                          "14" = "Los Ríos",
+                          "15" = "Arica y Parinacota",
+                          "16" = "Ñuble",
+                          "99" = "No indica"),
+    
+    REG_RES     = forcats::fct_relevel(REG_RES, "Metropolitana"),
+    AÑO_COHORTE = forcats::fct_relevel(AÑO_COHORTE, "Cohorte 2019"),
+    PERTENENCIA = forcats::fct_relevel(PERTENENCIA, "0")
+  ) %>% 
+  filter(!str_detect(ESQUEMA, "^18"))
+```
+
+```{r}
+#| label: models 1 - sample 1%
+#| eval: false
+#| include: false
+#| 
+lista_cohortes_surv2_1 <- sample1_cohort2_long  %>%
+  split(.$AÑO_COHORTE)
+
+sample1_m1_wlw <- map(lista_cohortes_surv2_1,
+                          function(df) {         
+  
+  modelo <- coxph(
+    
+    Surv(time, status) ~ PERTENENCIA + strata(ESQUEMA), 
+    data    = df,
+    cluster = RUN,     
+    robust  = TRUE
+  )
+  
+  return(modelo)
+}
+)
+```
+
+```{r}
+#| label: models 2- sample 1%
+#| eval: false
+#| include: false
+
+
+sample1_m2_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE + strata(ESQUEMA), 
+    data    = sample1_cohort2_long,
+    cluster = RUN,    
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| label: models 4 - sample 1%
+#| eval: false
+#| include: false
+#| 
+sample1_m4_wlw <- coxph(
+  
+    Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA + strata(ESQUEMA), 
+    data    = sample1_cohort2_long,
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| label: models 5 - sample 1%
+#| eval: false
+#| include: false
+#| 
+sample1_m5_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA + REG_RES + strata(ESQUEMA), 
+    data    = sample1_cohort2_long %>% dplyr::filter(REG_RES != "No indica") %>% droplevels(),
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| label: models 3 - sample 1%
+#| eval: false
+#| include: false
+#| 
+sample1_m3_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE * REG_RES + strata(ESQUEMA), 
+    data    = sample1_cohort2_long %>% dplyr::filter(REG_RES != "No indica") %>% droplevels(),
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| label: models 6 - sample 1%
+#| eval: false
+#| include: false
+#| 
+sample1_m6_wlw <- coxph(
+    Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA * REG_RES + strata(ESQUEMA), 
+    data    = sample1_cohort2_long %>% dplyr::filter(REG_RES != "No indica") %>% droplevels(),
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+# 10% samples
+
+```{r}
+#| label: sampling 10% of the data for models
+#| eval: false
+#| include: false
+
+
+
+set.seed(1989) 
+
+sample10_cohort2_analisis <- cohort2_analisis %>%
+  
+  group_by(PERTENENCIA, AÑO_COHORTE, REG_RES) %>% 
+  
+  slice_sample(prop = 0.1) %>% 
+  
+  ungroup()
+```
+
+```{r}
+#| eval: false
+#| include: false
+
+
+
+sample10_proporciones <- sample10_cohort2_analisis %>%
+  
+  mutate(PERTENENCIA = as.factor(PERTENENCIA)) %>% 
+  
+  select(PERTENENCIA, REG_RES, AÑO_COHORTE) %>%
+  
+  pivot_longer(cols = everything(), 
+               names_to = "Variable", 
+               values_to = "Nivel") %>%
+  
+  count(Variable, Nivel) %>%
+  
+  group_by(Variable) %>%
+  
+  mutate(prop_sample = n / sum(n)) %>%
+  
+  ungroup() %>%
+  
+  mutate(nivel_final = paste(Variable, Nivel, sep = " = ")) %>%
+  
+  select(nivel = nivel_final, prop_sample)
+
+
+proporciones <- left_join(proporciones, sample_proporciones, by = "nivel") 
+```
+
+```{r}
+#| eval: false
+#| include: false
+#| 
+saveRDS(object = sample10_cohort2_analisis, file = "sample10_cohort2_analisis.rds")
+```
+
+```{r}
+#| eval: false
+#| include: false
+sample10_cohort2_analisis <- readRDS("sample10_cohort2_analisis.rds")
+```
+
+```{r}
+#| label: long data 2
+#| eval: false
+#| include: false
+
+sample10_cohort2_long <- sample10_cohort2_analisis %>%
+  
+  pivot_longer(
+    cols = matches("^(time|status)_"), 
+    
+    names_to = c(".value", "ESQUEMA"), 
+    
+    names_sep = "_mes_" )     %>%       
+  
+  filter(time >= 0)  %>% 
+  
+  mutate(
+    
+    REG_RES     = as.factor(REG_RES),
+    PERTENENCIA = as.factor(PERTENENCIA),
+         
+    REG_RES = recode(REG_RES,
+                          "1" = "Tarapacá",
+                          "2" = "Antofagasta",
+                          "3" = "Atacama",
+                          "4" = "Coquimbo",
+                          "5" = "Valparaíso",
+                          "6" = "Región del Libertador Gral. Bernardo O'higgins",
+                          "7" = "Maule",
+                          "8" = "Bio-Bío",
+                          "9" = "Araucanía",
+                          "10" = "Los Lagos",
+                          "11" = "Aisén del Gral. Carlos Ibañez del Campo",
+                          "12" =  "Magallanes",
+                          "13" = "Metropolitana",
+                          "14" = "Los Ríos",
+                          "15" = "Arica y Parinacota",
+                          "16" = "Ñuble",
+                          "99" = "No indica"),
+    
+    REG_RES     = forcats::fct_relevel(REG_RES, "Metropolitana"),
+    AÑO_COHORTE = forcats::fct_relevel(AÑO_COHORTE, "Cohorte 2019"),
+    PERTENENCIA = forcats::fct_relevel(PERTENENCIA, "0")
+  ) %>% 
+  filter(!str_detect(ESQUEMA, "^18"))
+```
+
+```{r}
+#| label: models 1 - sample 10%
+#| eval: false
+#| include: false
+#| 
+lista_cohortes_surv2_10 <- sample10_cohort2_long  %>%
+  split(.$AÑO_COHORTE)
+
+sample10_m1_wlw <- map(lista_cohortes_surv2_10,
+                          function(df) {          
+  
+  modelo <- coxph(
+    
+    Surv(time, status) ~ PERTENENCIA + strata(ESQUEMA), 
+    data    = df,
+    cluster = RUN,     
+    robust  = TRUE
+  )
+  
+  return(modelo)
+})
+```
+
+```{r}
+#| eval: false
+#| include: false
+saveRDS(object = sample10_m1_wlw, file = "n_sample10_m1_wlw.rds")
+```
+
+```{r}
+#| eval: false
+#| include: false
+n_sample10_m1_wlw <- readRDS("~/Documents/GitHub/PPOO_FII_ESP_UCh/SAMPLES/n_samples/10_porcent/n_sample10_m1_wlw.rds")
+```
+
+```{r}
+#| label: models 2 - sample 10%
+#| eval: false
+#| include: false
+sample10_m2_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE + strata(ESQUEMA), 
+    data    = sample10_cohort2_long,
+    cluster = RUN,    
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| eval: false
+#| include: false
+saveRDS(object = sample10_m2_wlw, file = "n_sample10_m2_wlw.rds")
+```
+
+```{r}
+#| eval: false
+#| include: false
+n_sample10_m2_wlw <- readRDS("~/Documents/GitHub/PPOO_FII_ESP_UCh/SAMPLES/n_samples/10_porcent/n_sample10_m2_wlw.rds")
+```
+
+```{r}
+#| label: models 4 - sample 10%
+#| eval: false
+#| include: false
+sample10_m4_wlw <- coxph(
+  
+    Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA + strata(ESQUEMA), 
+    data    = sample10_cohort2_long,
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| label: models 5 - sample 10%
+#| eval: false
+#| include: false
+sample10_m5_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA + REG_RES + strata(ESQUEMA), 
+    data    = sample10_cohort2_long %>% dplyr::filter(REG_RES != "No indica") %>% droplevels() ,
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| label: models 3 - sample 10%
+#| eval: false
+#| include: false
+sample10_m3_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE * REG_RES + strata(ESQUEMA), 
+    data    = sample10_cohort2_long %>% dplyr::filter(REG_RES != "No indica") %>% droplevels(),
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| label: models6 - sample 10%
+#| eval: false
+#| include: false
+sample10_m6_wlw <- coxph(
+    Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA * REG_RES + strata(ESQUEMA), 
+    data    = sample10_cohort2_long %>% dplyr::filter(REG_RES != "No indica") %>% droplevels(),
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| label: save models
+#| eval: true
+#| include: false
+save(
+  sample1_m1_wlw,
+  sample1_m2_wlw,
+  sample1_m3_wlw,
+  sample1_m4_wlw,
+  sample1_m5_wlw,
+  sample1_m6_wlw,
+  sample10_m1_wlw,
+  sample10_m2_wlw,
+  sample10_m3_wlw,
+  sample10_m4_wlw,
+  sample10_m5_wlw,
+  sample10_m6_wlw,
+  file =  "n_sample_models.RData"
+)
+```

@@ -1,0 +1,721 @@
+---
+title: "survival outputs"
+author: "CFP"
+format:
+  html:
+   embed-resources: true   # add to html file tables and figures
+editor: visual
+bibliography: packages.bib # bibliography file with the packages used in this analysis
+nocite: '@*'               # add bibliography in the last title, and no in the text (@ format)
+---
+
+```{r}
+rm(list = ls()); gc()
+```
+
+
+```{r}
+#| label: libraries
+     
+library(tidyverse)
+library(broom)
+library(survminer)
+library(survival)
+```
+
+## smaple models
+
+```{r}
+
+n_results_sample_models <- readRDS("SAMPLES/n_samples/n_results_sample_models.rds")
+```
+
+## population models
+
+```{r}
+#| label: archivos población
+#| eval: false
+#| include: false
+pop_m1_wlw <- readRDS("SAMPLES/population/m1_wlw.rds")
+pop_m2_wlw <- readRDS("SAMPLES/population/m2_wlw.rds")
+pop_m4_wlw <- readRDS("SAMPLES/population/m4_wlw.rds")
+pop_m5_wlw <- readRDS("SAMPLES/population/m5_wlw.rds")
+```
+
+### results population models
+
+```{r}
+#| eval: false
+#| include: false
+
+results_pop_m1_wlw <- purrr::map_dfr(
+  
+ pop_m1_wlw, 
+  
+  ~ broom::tidy(.x, 
+                exponentiate = TRUE,  
+                conf.int = TRUE),                
+  .id = "names_sample"
+  ) 
+
+
+names_pop <- c(
+  "pop_m2_wlw", "pop_m4_wlw", "pop_m5_wlw"
+)
+
+list_pop <- mget(names_pop)
+
+table_models_pop <- purrr::map_dfr(
+  .x = list_pop, 
+  .f = ~ broom::tidy(.x,
+                     exponentiate = TRUE,
+                     conf.int = TRUE), 
+  .id = "names_sample"
+)
+
+
+results_pop_models <- results_pop_m1_wlw %>% 
+  bind_rows(table_models_pop) %>% 
+  mutate(type = "population")
+```
+
+## unite results
+
+```{r}
+#| eval: false
+#| include: false
+ 
+complete_results <- results_pop_models %>% 
+  bind_rows(results_sample_models) %>% 
+  bind_rows(n_results_sample_models)
+```
+
+```{r}
+#| eval: false
+#| include: false
+saveRDS(complete_results, file = "SAMPLES/complete_models.rds") 
+```
+
+
+```{r}
+#| label: clean levels
+#| include: false
+
+
+results <- complete_models %>% 
+  filter(type %in% c("n sample 10%", "population")) %>% 
+  
+  mutate(
+   
+    names_sample = if_else(
+      stringr::str_detect(names_sample, "Cohorte"), 
+      paste0("m1_", names_sample),   
+      names_sample
+      ),
+    
+
+    names_sample = str_remove(names_sample, "^(n_sample10_)"),
+    
+    term = str_replace_all(
+      string = term,
+      pattern = c(
+        "Aisén del Gral. Carlos Ibañez del Campo"        = "Aysén",
+        "Región del Libertador Gral. Bernardo O'higgins" = "O'Higgins" )
+    ),
+    
+    term = str_replace_all(
+      string = term,
+      pattern = c(
+        "PERTENENCIA1"        = "Pertenencia",
+        "AÑO_COHORTECohorte " = "Cohorte",
+        "REG_RES"             = "Región - ")
+    )
+    
+  ) %>% 
+  
+  filter(!is.na(estimate))  
+
+lista_modelos <- split(results, results$names_sample)
+```
+
+```{r}
+#| label: order vectors
+
+
+orden_m2_wlw <- c(
+  "Cohorte2020", "Cohorte2021", "Cohorte2022"
+)
+
+orden_m3_wlw <- c(
+  "Región - Arica y Parinacota", "Región - Tarapacá", "Región - Antofagasta", "Región - Atacama", 
+  "Región - Coquimbo", "Región - Valparaíso", "Región - O'Higgins", 
+  "Región - Maule", "Región - Ñuble", "Región - Bio-Bío", "Región - Araucanía", 
+  "Región - Los Ríos", "Región - Los Lagos", "Región - Aysén", "Región - Magallanes",
+  
+  "Cohorte2020", "Cohorte2020:Región - Arica y Parinacota", "Cohorte2020:Región - Tarapacá", "Cohorte2020:Región - Antofagasta",   "Cohorte2020:Región - Atacama", "Cohorte2020:Región - Coquimbo", "Cohorte2020:Región - Valparaíso",  "Cohorte2020:Región - O'Higgins", "Cohorte2020:Región - Maule", "Cohorte2020:Región - Ñuble", "Cohorte2020:Región - Bio-Bío", "Cohorte2020:Región - Araucanía", "Cohorte2020:Región - Los Ríos", "Cohorte2020:Región - Los Lagos", "Cohorte2020:Región - Aysén", "Cohorte2020:Región - Magallanes",
+  
+  "Cohorte2021", "Cohorte2021:Región - Arica y Parinacota", "Cohorte2021:Región - Tarapacá", "Cohorte2021:Región - Antofagasta", "Cohorte2021:Región - Atacama", "Cohorte2021:Región - Coquimbo", "Cohorte2021:Región - Valparaíso", "Cohorte2021:Región - O'Higgins", "Cohorte2021:Región - Maule", "Cohorte2021:Región - Ñuble", "Cohorte2021:Región - Bio-Bío", "Cohorte2021:Región - Araucanía", "Cohorte2021:Región - Los Ríos", "Cohorte2021:Región - Los Lagos", "Cohorte2021:Región - Aysén", "Cohorte2021:Región - Magallanes",
+  
+  "Cohorte2022", "Cohorte2022:Región - Arica y Parinacota", "Cohorte2022:Región - Tarapacá", "Cohorte2022:Región - Antofagasta", "Cohorte2022:Región - Atacama", "Cohorte2022:Región - Coquimbo", "Cohorte2022:Región - Valparaíso", "Cohorte2022:Región - O'Higgins", "Cohorte2022:Región - Maule", "Cohorte2022:Región - Ñuble", "Cohorte2022:Región - Bio-Bío", "Cohorte2022:Región - Araucanía", "Cohorte2022:Región - Los Ríos", "Cohorte2022:Región - Los Lagos", "Cohorte2022:Región - Aysén", "Cohorte2022:Región - Magallanes"
+)
+
+orden_m4_wlw <- c("Pertenencia", 
+                  "Cohorte2020", "Cohorte2020:Pertenencia", 
+                  "Cohorte2021", "Cohorte2021:Pertenencia", 
+                  "Cohorte2022", "Cohorte2022:Pertenencia"
+                  )
+
+orden_m5_wlw <- c("Pertenencia",
+                  "Cohorte2020", "Cohorte2020:Pertenencia", 
+                  "Cohorte2021", "Cohorte2021:Pertenencia", 
+                  "Cohorte2022", "Cohorte2022:Pertenencia",
+                  "Región - Arica y Parinacota", "Región - Tarapacá", "Región - Antofagasta", "Región - Atacama", 
+                  "Región - Coquimbo", "Región - Valparaíso", "Región - Metropolitana", "Región - O'Higgins", 
+                  "Región - Maule", "Región - Ñuble", "Región - Bio-Bío", "Región - Araucanía", 
+                  "Región - Los Ríos", "Región - Los Lagos", "Región - Aysén", "Región - Magallanes")
+
+orden_m6_wlw <- c(
+  
+  "Pertenencia",
+  
+  "Cohorte2020", "Cohorte2021", "Cohorte2022",
+  
+  "Cohorte2020:Pertenencia", 
+  "Cohorte2021:Pertenencia", 
+  "Cohorte2022:Pertenencia",
+  
+  "Región - Arica y Parinacota", "Región - Tarapacá", "Región - Antofagasta", "Región - Atacama", 
+  "Región - Coquimbo", "Región - Valparaíso", "Región - O'Higgins", "Región - Maule", 
+  "Región - Ñuble", "Región - Bio-Bío", "Región - Araucanía", "Región - Los Ríos", 
+  "Región - Los Lagos", "Región - Aysén", "Región - Magallanes",
+  
+  "Pertenencia:Región - Arica y Parinacota", "Pertenencia:Región - Tarapacá", 
+  "Pertenencia:Región - Antofagasta", "Pertenencia:Región - Atacama", 
+  "Pertenencia:Región - Coquimbo", "Pertenencia:Región - Valparaíso", 
+  "Pertenencia:Región - O'Higgins", "Pertenencia:Región - Maule", 
+  "Pertenencia:Región - Ñuble", "Pertenencia:Región - Bio-Bío", 
+  "Pertenencia:Región - Araucanía", "Pertenencia:Región - Los Ríos", 
+  "Pertenencia:Región - Los Lagos", "Pertenencia:Región - Aysén", 
+  "Pertenencia:Región - Magallanes",
+  
+  # Reg:2020
+  "Cohorte2020:Región - Arica y Parinacota", "Cohorte2020:Región - Tarapacá", 
+  "Cohorte2020:Región - Antofagasta", "Cohorte2020:Región - Atacama", 
+  "Cohorte2020:Región - Coquimbo", "Cohorte2020:Región - Valparaíso", 
+  "Cohorte2020:Región - O'Higgins", "Cohorte2020:Región - Maule", 
+  "Cohorte2020:Región - Ñuble", "Cohorte2020:Región - Bio-Bío", 
+  "Cohorte2020:Región - Araucanía", "Cohorte2020:Región - Los Ríos", 
+  "Cohorte2020:Región - Los Lagos", "Cohorte2020:Región - Aysén", 
+  "Cohorte2020:Región - Magallanes",
+  
+  # Reg:2021
+  "Cohorte2021:Región - Arica y Parinacota", "Cohorte2021:Región - Tarapacá", 
+  "Cohorte2021:Región - Antofagasta", "Cohorte2021:Región - Atacama", 
+  "Cohorte2021:Región - Coquimbo", "Cohorte2021:Región - Valparaíso", 
+  "Cohorte2021:Región - O'Higgins", "Cohorte2021:Región - Maule", 
+  "Cohorte2021:Región - Ñuble", "Cohorte2021:Región - Bio-Bío", 
+  "Cohorte2021:Región - Araucanía", "Cohorte2021:Región - Los Ríos", 
+  "Cohorte2021:Región - Los Lagos", "Cohorte2021:Región - Aysén", 
+  "Cohorte2021:Región - Magallanes",
+  
+  # Reg:2022
+  "Cohorte2022:Región - Arica y Parinacota", "Cohorte2022:Región - Tarapacá", 
+  "Cohorte2022:Región - Antofagasta", "Cohorte2022:Región - Atacama", 
+  "Cohorte2022:Región - Coquimbo", "Cohorte2022:Región - Valparaíso", 
+  "Cohorte2022:Región - O'Higgins", "Cohorte2022:Región - Maule", 
+  "Cohorte2022:Región - Ñuble", "Cohorte2022:Región - Bio-Bío", 
+  "Cohorte2022:Región - Araucanía", "Cohorte2022:Región - Los Ríos", 
+  "Cohorte2022:Región - Los Lagos", "Cohorte2022:Región - Aysén", 
+  "Cohorte2022:Región - Magallanes",
+
+
+  # Reg:Pertenencia:2020
+  "Cohorte2020:Pertenencia:Región - Arica y Parinacota", "Cohorte2020:Pertenencia:Región - Tarapacá", 
+  "Cohorte2020:Pertenencia:Región - Antofagasta", "Cohorte2020:Pertenencia:Región - Atacama", 
+  "Cohorte2020:Pertenencia:Región - Coquimbo", "Cohorte2020:Pertenencia:Región - Valparaíso", 
+  "Cohorte2020:Pertenencia:Región - O'Higgins", "Cohorte2020:Pertenencia:Región - Maule", 
+  "Cohorte2020:Pertenencia:Región - Ñuble", "Cohorte2020:Pertenencia:Región - Bio-Bío", 
+  "Cohorte2020:Pertenencia:Región - Araucanía", "Cohorte2020:Pertenencia:Región - Los Ríos", 
+  "Cohorte2020:Pertenencia:Región - Los Lagos", "Cohorte2020:Pertenencia:Región - Aysén", 
+  "Cohorte2020:Pertenencia:Región - Magallanes",
+  
+  # Reg:Pertenencia:2021
+  "Cohorte2021:Pertenencia:Región - Arica y Parinacota", "Cohorte2021:Pertenencia:Región - Tarapacá", 
+  "Cohorte2021:Pertenencia:Región - Antofagasta", "Cohorte2021:Pertenencia:Región - Atacama", 
+  "Cohorte2021:Pertenencia:Región - Coquimbo", "Cohorte2021:Pertenencia:Región - Valparaíso", 
+  "Cohorte2021:Pertenencia:Región - O'Higgins", "Cohorte2021:Pertenencia:Región - Maule", 
+  "Cohorte2021:Pertenencia:Región - Ñuble", "Cohorte2021:Pertenencia:Región - Bio-Bío", 
+  "Cohorte2021:Pertenencia:Región - Araucanía", "Cohorte2021:Pertenencia:Región - Los Ríos", 
+  "Cohorte2021:Pertenencia:Región - Los Lagos", "Cohorte2021:Pertenencia:Región - Aysén", 
+  "Cohorte2021:Pertenencia:Región - Magallanes",
+  
+  # Reg:Pertenencia:2022
+  "Cohorte2022:Pertenencia:Región - Arica y Parinacota", "Cohorte2022:Pertenencia:Región - Tarapacá", 
+  "Cohorte2022:Pertenencia:Región - Antofagasta", "Cohorte2022:Pertenencia:Región - Atacama", 
+  "Cohorte2022:Pertenencia:Región - Coquimbo", "Cohorte2022:Pertenencia:Región - Valparaíso", 
+  "Cohorte2022:Pertenencia:Región - O'Higgins", "Cohorte2022:Pertenencia:Región - Maule", 
+  "Cohorte2022:Pertenencia:Región - Ñuble", "Cohorte2022:Pertenencia:Región - Bio-Bío", 
+  "Cohorte2022:Pertenencia:Región - Araucanía", "Cohorte2022:Pertenencia:Región - Los Ríos", 
+  "Cohorte2022:Pertenencia:Región - Los Lagos", "Cohorte2022:Pertenencia:Región - Aysén", 
+  "Cohorte2022:Pertenencia:Región - Magallanes"
+)
+```
+
+# Forest plots
+
+```{r}
+lista_modelos[["m2_wlw"]] <- lista_modelos[["m2_wlw"]] %>%
+  mutate(
+    term = factor(term, levels = orden_m2_wlw)
+  ) %>%
+  arrange(term)
+
+
+plot2 <- ggplot(lista_modelos[["m2_wlw"]], 
+                         aes(x = estimate, 
+                             y = term)) +
+  
+  geom_vline(xintercept = 1, 
+             linetype   = "dashed", 
+             color      = "red") +
+  
+  geom_pointrange(aes(xmin = conf.low,
+                      xmax = conf.high)) +
+  
+  
+  labs(
+    title   = "Análisis Inmunización: Año",
+    x       = "Hazard Ratio",
+    y       = "Región / Covariable",
+    caption = "Año 2019 tomado como categoría de referencia"
+  ) +
+  
+  theme_minimal()
+
+plot2
+```
+
+```{r}
+#| fig-height: 10
+#| fig.width: 8
+
+
+lista_modelos[["m3_wlw"]] <- lista_modelos[["m3_wlw"]] %>%
+  mutate(
+    term = factor(term, 
+                  levels = orden_m3_wlw)
+  ) %>%
+  arrange(term)
+
+
+plot3 <- ggplot(lista_modelos[["m3_wlw"]], 
+                         aes(x = estimate, 
+                             y = term)) +
+  
+  geom_vline(xintercept = 1, 
+             linetype   = "dashed", 
+             color      = "red") +
+  
+  geom_pointrange(aes(xmin = conf.low,
+                      xmax = conf.high)) +
+  
+  
+  scale_y_discrete(limits = rev) +
+  
+  labs(
+    title = "Análisis Inmunización: Año-Región",
+    x = "Hazard Ratio",
+    y = "Región / Covariable",
+    caption = "Región Metropolitana y año 2019 tomados como categorías de referencia"
+  ) +
+  
+  theme_minimal()
+
+plot3
+
+```
+
+```{r}
+#| fig-height: 6
+#| fig.width: 6
+
+
+lista_modelos[["m4_wlw"]] <- lista_modelos[["m4_wlw"]] %>%
+  mutate(
+    term = factor(term, levels = orden_m4_wlw)
+  ) %>%
+  arrange(term)
+
+
+plot4 <- ggplot(lista_modelos[["m4_wlw"]], 
+                         aes(x = estimate, 
+                             y = term)) +
+  
+  geom_vline(xintercept = 1, 
+             linetype   = "dashed", 
+             color      = "red") +
+  
+  geom_pointrange(aes(xmin = conf.low,
+                      xmax = conf.high)) +
+  
+  
+  scale_y_discrete(limits = rev) +
+  
+  labs(
+    title = "Análisis Inmunización: Año-Pertenencia",
+    x = "Hazard Ratio",
+    y = "Región / Covariable",
+    caption = "No pertenencia y Año 2019 tomados como categorías de referencia"
+  ) +
+  
+  theme_minimal()
+
+plot4
+```
+
+```{r}
+#| fig-height: 10
+#| fig-width: 8
+
+lista_modelos[["m5_wlw"]] <- lista_modelos[["m5_wlw"]] %>%
+  mutate(
+    term = factor(term, levels = orden_m5_wlw)
+  ) %>%
+  arrange(term)
+
+
+
+plot5 <- ggplot(lista_modelos[["m5_wlw"]], 
+                         aes(x = estimate, 
+                             y = term)) +
+  
+  geom_vline(xintercept = 1, 
+             linetype   = "dashed", 
+             color      = "red") +
+  
+  geom_pointrange(aes(xmin = conf.low,
+                      xmax = conf.high)) +
+
+  
+  scale_y_discrete(limits = rev) +
+  
+  labs(
+    title = "Análisis Inmunización: Año-Pertenencia, controlado por Región",
+    x = "Hazard Ratio",
+    y = "Región / Covariable",
+    caption = "No pertenencia y Año 2019 tomados como categorías de referencia"
+  ) +
+  
+  theme_minimal()
+
+plot5
+
+
+modelo5 <- lista_modelos[["m5_wlw"]] <- lista_modelos[["m5_wlw"]] %>%
+  mutate(
+    term = factor(term, levels = orden_m5_wlw)
+  ) %>%
+  arrange(term)
+```
+
+```{r}
+#| fig-height: 16
+#| fig.width: 10
+
+
+lista_modelos[["m6_wlw"]] <- lista_modelos[["m6_wlw"]] %>%
+  mutate(
+    term = factor(term, levels = orden_m6_wlw)
+  ) %>%
+  arrange(term)
+
+
+
+plot6 <- ggplot(lista_modelos[["m6_wlw"]], 
+                         aes(x = estimate, 
+                             y = term)) +
+  
+  geom_vline(xintercept = 1, 
+             linetype   = "dashed", 
+             color      = "red") +
+  
+  
+  geom_pointrange(aes(xmin = conf.low,
+                      xmax = conf.high),
+                  position = position_dodge(width = 0.6), # Separa los puntos 
+                  size = 0.6) +
+  
+  scale_y_discrete(limits = rev) +
+  
+  labs(
+    title = "Análisis Inmunización: Año-Pertenencia-Región",
+    x = "Hazard Ratio",
+    y = "Región / Covariable",
+    caption = "No pertenencia, Región Metropolitana y Año 2019 tomados como categorías de referencia"
+  ) +
+  
+  theme_minimal()
+
+plot6
+```
+
+# Forest plots population models
+
+```{r}
+#| fig-height: 12
+#| fig.width: 10
+
+
+modelo5_plot <- lista_modelos[["pop_m5_wlw"]] %>%
+  mutate(
+    term = factor(term, levels = orden_m5_wlw)
+  ) %>%
+  arrange(term)
+
+
+levels(modelo5_plot$term)
+
+modelo5_plot <- modelo5_plot |>
+  mutate(
+    term = term |>
+      fct_recode(
+        "Indigenous"             = "Pertenencia",
+        "2020 Cohort"            = "Cohorte2020",
+        "Indigenous:2020 Cohort" = "Cohorte2020:Pertenencia",
+        "2021 Cohort"            = "Cohorte2021",
+        "Indigenous:2021 Cohort" = "Cohorte2021:Pertenencia",
+        "2022 Cohort"            = "Cohorte2022",
+        "Indigenous:2022 Cohort" = "Cohorte2022:Pertenencia"
+      ) |>
+      fct_relabel(~ str_replace(.x, "^Región", "Region"))
+  )
+
+plot7 <- ggplot(modelo5_plot, 
+                         aes(x = estimate, 
+                             y = term)) +
+  
+  geom_vline(xintercept = 1, 
+             linetype   = "dashed", 
+             color      = "red") +
+
+  
+  geom_pointrange(aes(xmin = conf.low,
+                      xmax = conf.high),
+                  size = 0.6) +
+  
+  scale_y_discrete(limits = rev) +
+  
+  labs(
+    x       = "Hazard Ratio",
+    y       = "Covariate",
+  ) +
+  
+  theme_minimal()
+
+plot7
+
+ggsave(plot = get_last_plot(), filename = "m5_ForestPlot_Final.png", width = 9, height = 7, dpi = 600)
+ggsave(plot = get_last_plot(), filename = "m5_ForestPlot_Final.pdf", width = 9, height = 7, dpi = 600)
+ggsave(plot = get_last_plot(), filename = "m5_ForestPlot_Final.eps", device = cairo_ps,
+       fallback_resolution = 600, dpi = 600, width = 9, height = 7, units = "in")
+
+
+
+
+modelo5_pop <- lista_modelos[["pop_m5_wlw"]] <- lista_modelos[["pop_m5_wlw"]] %>%
+  mutate(
+    term = factor(term, levels = orden_m5_wlw)
+  ) %>%
+  arrange(term)
+
+
+writexl::write_xlsx(modelo5_plot, path = "modelo5_pop.xlsx")
+```
+
+# Forest plot m5 combined
+
+```{r}
+#| fig-height: 10
+#| fig.width: 12
+#| eval: true
+
+
+datos_m5 <- results %>%
+
+  filter(names_sample %in% c("m5_wlw", "pop_m5_wlw")) %>%
+  mutate(
+
+    term = factor(term, levels = orden_m5_wlw),
+  ) %>%
+  arrange(term)
+
+
+ggplot(datos_m5, 
+       aes(x = estimate, 
+           y = term, 
+           color = type)) + 
+  
+  geom_vline(xintercept = 1, 
+             linetype = "dashed", 
+             color = "red", 
+             alpha = 0.5) + 
+  
+  geom_pointrange(aes(xmin = conf.low, 
+                      xmax = conf.high),
+                  position = position_dodge(width = 0.5), 
+                  size = 0.6) +
+  
+  scale_y_discrete(limits = rev) +
+  
+  scale_color_manual(values = c("n sample 10%" = "#2c7bb6", 
+                                "population"   = "#d7191c")) +
+  
+  labs(
+    x       = "Hazard Ratio",
+    y       = "Covariate",
+    color   = "Data source:"
+  ) +
+  
+  theme_minimal() +
+  
+  theme(
+    legend.position  = "bottom",          
+    panel.grid.minor = element_blank()  
+  )
+
+
+
+ggsave(plot = get_last_plot(), filename = "m5_ForestPlot.png", width = 9, height = 7, dpi = 600)
+ggsave(plot = get_last_plot(), filename = "m5_ForestPlot.pdf", width = 9, height = 7, dpi = 600)
+ggsave(plot = get_last_plot(), filename = "m5_ForestPlot.eps", device = cairo_ps,
+       fallback_resolution = 600, dpi = 600, width = 9, height = 7, units = "in")
+```
+
+# Cumulative probability
+
+is necessary use original dataset for plot
+
+```{r}
+#| label: cumulative curves
+
+
+cohort2_long <- readRDS("cohort2_long.rds")              
+pop_m5_wlw <- readRDS("SAMPLES/population/m5_wlw.rds")  
+```
+
+```{r}
+#| eval: true
+#| 
+
+m5_acum_curve <- expand.grid(
+  PERTENENCIA = factor(c("0", "1"),
+                       levels = levels(cohort2_long$PERTENENCIA)),
+  
+  AÑO_COHORTE = factor(
+    c("Cohorte 2019",
+      "Cohorte 2020",
+      "Cohorte 2021",
+      "Cohorte 2022"),
+    
+    levels = levels(cohort2_long$AÑO_COHORTE)),
+  
+  REG_RES = factor("Metropolitana",
+                   levels = levels(cohort2_long$REG_RES))) %>%
+  
+  mutate(id_perfil = row_number())
+
+n_perfiles <- nrow(m5_acum_curve)  
+
+
+fit_m5 <- survival::survfit(pop_m5_wlw, 
+                            newdata = m5_acum_curve)
+
+
+hito_labels <- c(
+  "1_tbc"    = "Month 1 — BCG",
+  "1_HB"     = "Month 1 — Hep B",
+  "2"        = "Month 2",
+  "4"        = "Month 4",
+  "6"        = "Month 6",
+  "12"       = "Month 12"
+)
+
+
+df_curvas_m5 <- surv_summary(fit_m5,
+                             data = m5_acum_curve) %>%
+  
+  group_by(strata) %>%
+  
+  mutate(
+    n_filas_estrato  = n(),
+    filas_por_perfil = n_filas_estrato / n_perfiles,
+    id_perfil        = ceiling(row_number() / filas_por_perfil) ) %>%
+  
+  ungroup() %>%
+  
+  mutate(
+    Hito   = factor(strata,
+                    levels = names(hito_labels),
+                    labels = hito_labels),
+    cumhaz = -log(surv)) %>%
+  
+  left_join(m5_acum_curve, by = "id_perfil") %>%
+  
+  mutate(año = str_remove(as.character(AÑO_COHORTE), "Cohorte "), 
+  plot =  1 - surv)
+
+# checks
+df_curvas_m5 %>%
+  distinct(strata, id_perfil, PERTENENCIA, AÑO_COHORTE) %>%
+  count(strata) %>%
+  print()
+
+## all TRUE
+df_curvas_m5 %>%
+  group_by(strata, id_perfil) %>%
+  summarise(monotono = all(diff(time) > 0), n = n(), .groups = "drop") %>%
+  count(monotono, n)
+
+```
+
+```{r}
+#| eval: true
+#| label: matriz de plots
+
+
+plot_sobrevida_matriz <- ggplot(
+  df_curvas_m5,
+  aes(x = time,
+      y = 1 - surv, 
+      color = PERTENENCIA) ) +
+  
+  geom_step(linewidth = 0.7) +
+  
+  facet_grid(año ~ Hito, scales = "free_x") +
+  
+  scale_color_manual(
+    values = c("0" = "#4C72B0", "1" = "#C44E52"),
+    labels = c("Non-Indigenous", "Indigenous") ) +
+  
+  labs(
+    x        = "Month since birth",
+    y        = "Cumulative probability",
+    color    = "Indigenous status"
+    ) +
+  
+  theme_minimal(base_size = 11) +
+  
+  theme(
+    legend.position  = "bottom",
+    strip.background = element_rect(fill = "gray90", color = NA),
+    strip.text       = element_text(face = "bold", size = 9),
+    panel.grid.minor = element_blank(),
+    panel.spacing    = unit(0.8, "lines") )
+
+print(plot_sobrevida_matriz)
+
+ggsave(filename = "hazard_acumulado.png", plot = get_last_plot(), width = 15, height = 8, dpi = 600)
+ggsave(plot = get_last_plot(), filename = "hazard_acumulado.pdf", width = 15, height = 8, dpi = 600)
+ggsave(plot = get_last_plot(), filename = "hazard_acumulado.eps", device = cairo_ps,
+       fallback_resolution = 600, dpi = 600, width = 15, height = 8, units = "in")
+```

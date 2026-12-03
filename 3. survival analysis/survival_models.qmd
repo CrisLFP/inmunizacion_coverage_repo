@@ -1,0 +1,654 @@
+---
+title: "survival analysis"
+author: "CFP"
+format: html
+editor: visual
+---
+
+```{r}
+
+rm(list = ls()); gc()
+```
+
+```{r}
+#| message: false
+#| include: false
+#| 
+library(haven)                 
+library(readr)                  
+library(tidyverse)             
+library(lubridate)             
+library(survminer)             
+library(survival)              
+```
+
+# Load data
+
+## vaccine data
+
+```{r}
+
+COHORTE_VAC_full <- readRDS("COHORTE_VAC_full.RDS")
+```
+
+```{r}
+
+lista_cohortes <- COHORTE_VAC_full %>%
+  
+
+  mutate(año_nac = year(FECHA_NACIMIENTO)) %>%
+  
+
+  split(.$año_nac) %>% 
+  
+  iwalk(~ assign(paste0("COHORTE_", .y), .x, envir = .GlobalEnv))
+```
+
+```{r}
+#| labelk: vaccination schedule
+#| eval: false
+#| include: false 
+
+calendario_vac_2018 <- c(
+  
+  ## recién nacido:
+  "TUBERCULOSIS_UNICA",        ## TBC
+  
+  ## 2 meses:
+  "POLIOMIELITIS_1° DOSIS",    ## hexavalente   
+  
+  ## 4 meses
+  "POLIOMIELITIS_2° DOSIS",    ## pentavalente
+  
+  ## 6 meses
+  "POLIOMIELITIS_UNICA",       ## polio oral
+  "POLIOMIELITIS_3° DOSIS",    ## pentavalente
+  
+  ## 12 meses
+  "SRP_UNICA",                 ## SRP
+  "SRP_1° DOSIS",
+  "SRP_1° REFUERZO",
+  
+  ##  18 meses
+  "POLIOMIELITIS_1° REFUERZO", ## polio
+  "HEPATITIS A_UNICA",         ## hepatitis A
+  "HEPATITIS A_1° DOSIS"
+  )
+
+
+calendario_vac_2019 <- c(       ## es el mismo hasta el 2022
+  
+  ## recién nacido 
+  "TUBERCULOSIS_UNICA",        ## TBC
+  "HEPATITIS B_UNICA",         ## Hepatitis B
+  "HEPATITIS B_1° DOSIS",      
+  
+  ## 2 meses
+  "POLIOMIELITIS_1° DOSIS",    ## hexavalente,
+  
+  ## 4 meses
+  "POLIOMIELITIS_2° DOSIS",    ## hexavalente,
+  
+  ## 6 meses
+  "POLIOMIELITIS_3° DOSIS",    ## hexavalente, 
+  
+  ## 12 meses
+  "SRP_UNICA",                 ## SRP
+  "SRP_1° DOSIS",
+  "SRP_1° REFUERZO",
+  
+  ## 18 meses
+  "POLIOMIELITIS_1° REFUERZO", ## polio
+  "HEPATITIS A_UNICA",         ## hepatitis A
+  "HEPATITIS A_1° DOSIS",
+  
+  ## en caso de que se haya usado igualmente
+  "POLIOMIELITIS_UNICA" ,      ## polio oral
+  "HEPATITIS B_2° DOSIS"
+  )
+```
+
+## squeme data
+
+### 2018 schedule
+
+```{r}
+#| eval: false
+#| include: false
+#| 
+COHORTE <- COHORTE_2018 %>% 
+  select(1:10, all_of(calendario_vac_2018)) %>% 
+  mutate(
+    
+
+    `POLIOMIELITIS_1° DOSIS` = case_when(
+      
+      is.na(`POLIOMIELITIS_1° DOSIS`) & POLIOMIELITIS_UNICA < `POLIOMIELITIS_2° DOSIS`       ~ POLIOMIELITIS_UNICA,
+      TRUE ~ `POLIOMIELITIS_1° DOSIS` ) ,
+
+    `POLIOMIELITIS_1° DOSIS` = case_when(
+    is.na(`POLIOMIELITIS_1° DOSIS`) & `POLIOMIELITIS_1° REFUERZO` < `POLIOMIELITIS_2° DOSIS`  ~ `POLIOMIELITIS_1° REFUERZO`,
+      TRUE ~ `POLIOMIELITIS_1° DOSIS` ),
+    
+
+    `POLIOMIELITIS_3° DOSIS`= case_when(
+      is.na(`POLIOMIELITIS_3° DOSIS`) & POLIOMIELITIS_UNICA > `POLIOMIELITIS_2° DOSIS`         ~ POLIOMIELITIS_UNICA,
+      TRUE ~ `POLIOMIELITIS_3° DOSIS`),
+    
+
+    `POLIOMIELITIS_1° DOSIS`= case_when(
+    is.na(`POLIOMIELITIS_1° DOSIS`) & !is.na(`POLIOMIELITIS_UNICA`) & 
+      (is.na(`POLIOMIELITIS_2° DOSIS`) | `POLIOMIELITIS_UNICA` < `POLIOMIELITIS_2° DOSIS`)      ~ POLIOMIELITIS_UNICA, 
+      TRUE ~ `POLIOMIELITIS_1° DOSIS`),)
+```
+
+### schedule cohort 2019- 2022
+
+```{r}
+#| eval: false
+#| include: false
+
+
+
+list_cohort2 <-  list(
+  "Cohorte 2019" = COHORTE_2019,
+  "Cohorte 2020" = COHORTE_2020,
+  "Cohorte 2021" = COHORTE_2021,
+  "Cohorte 2022" = COHORTE_2022)
+
+################################################################################
+
+
+cohort2 <- dplyr::bind_rows(list_cohort2,
+                            .id = "AÑO_COHORTE") 
+
+################################################################################
+
+cohort2 <- cohort2 %>% 
+  select(1:10, all_of(calendario_vac_2019)) %>% 
+  mutate(
+    
+
+    `HEPATITIS B_UNICA` = case_when(
+      
+      is.na(`HEPATITIS B_UNICA`) & !is.na(`HEPATITIS B_1° DOSIS`)                       ~  `HEPATITIS B_1° DOSIS`,
+      TRUE ~ `HEPATITIS B_UNICA`) ,
+  
+    
+
+    `POLIOMIELITIS_1° DOSIS` = case_when(
+      
+
+      !is.na(`POLIOMIELITIS_1° DOSIS`) ~`POLIOMIELITIS_1° DOSIS`,
+      
+      
+      !is.na(POLIOMIELITIS_UNICA) & (is.na(`POLIOMIELITIS_2° DOSIS`) | POLIOMIELITIS_UNICA < `POLIOMIELITIS_2° DOSIS`) ~ POLIOMIELITIS_UNICA,
+   
+
+      !is.na(`POLIOMIELITIS_1° REFUERZO`) & !is.na(`POLIOMIELITIS_2° DOSIS`) & (`POLIOMIELITIS_1° REFUERZO` < `POLIOMIELITIS_2° DOSIS`) ~ `POLIOMIELITIS_1° REFUERZO`,
+      
+      TRUE ~ `POLIOMIELITIS_1° DOSIS`),
+    
+    
+
+    `POLIOMIELITIS_2° DOSIS` = case_when(
+      
+
+      !is.na(`POLIOMIELITIS_2° DOSIS`) ~`POLIOMIELITIS_2° DOSIS`,
+      
+
+      !is.na(POLIOMIELITIS_UNICA) & 
+        
+        (is.na(`POLIOMIELITIS_1° DOSIS`) | POLIOMIELITIS_UNICA > `POLIOMIELITIS_1° DOSIS`) & 
+        
+        (is.na(`POLIOMIELITIS_3° DOSIS`) | POLIOMIELITIS_UNICA < `POLIOMIELITIS_3° DOSIS`) ~ POLIOMIELITIS_UNICA,
+      
+      !is.na(`POLIOMIELITIS_1° REFUERZO`) & 
+        (is.na(`POLIOMIELITIS_1° DOSIS`) | `POLIOMIELITIS_1° REFUERZO` > `POLIOMIELITIS_1° DOSIS`)  & 
+        (is.na(`POLIOMIELITIS_3° DOSIS`) | `POLIOMIELITIS_1° REFUERZO` < `POLIOMIELITIS_3° DOSIS`) ~ `POLIOMIELITIS_1° REFUERZO`,
+      
+      TRUE ~ `POLIOMIELITIS_2° DOSIS` ),
+    
+    
+    `POLIOMIELITIS_3° DOSIS` = case_when(
+      
+      !is.na(`POLIOMIELITIS_3° DOSIS`) ~`POLIOMIELITIS_3° DOSIS`,
+    
+      is.na(`POLIOMIELITIS_3° DOSIS`) & !is.na(POLIOMIELITIS_UNICA) & !is.na(`POLIOMIELITIS_2° DOSIS`) & (POLIOMIELITIS_UNICA > `POLIOMIELITIS_2° DOSIS`) ~ POLIOMIELITIS_UNICA,
+      
+      TRUE ~ `POLIOMIELITIS_3° DOSIS`),
+    
+    `POLIOMIELITIS_4° DOSIS` = case_when(
+    
+      !is.na(`POLIOMIELITIS_3° DOSIS`) & !is.na(POLIOMIELITIS_UNICA) & !is.na(`POLIOMIELITIS_1° REFUERZO`) & (POLIOMIELITIS_UNICA > `POLIOMIELITIS_3° DOSIS`) & (`POLIOMIELITIS_1° REFUERZO` > `POLIOMIELITIS_3° DOSIS`) ~ POLIOMIELITIS_UNICA,
+      
+      TRUE ~as.Date(NA) ),
+    
+
+    SRP_UNICA = pmin(SRP_UNICA, `SRP_1° DOSIS`, `SRP_1° REFUERZO`, na.rm=T ),
+    
+
+    `HEPATITIS A_UNICA` = pmin(`HEPATITIS A_UNICA`, `HEPATITIS A_1° DOSIS`, na.rm=T),
+      
+
+    mes_1_tbc = case_when( 
+      !is.na(TUBERCULOSIS_UNICA)  ~ TUBERCULOSIS_UNICA,
+      TRUE ~ as.Date(NA)),
+    
+    mes_1_HB = case_when( 
+      !is.na(`HEPATITIS B_UNICA`)  ~ `HEPATITIS B_UNICA`,
+      TRUE ~ as.Date(NA)),
+    
+
+    mes_2 = case_when(
+      !is.na(`POLIOMIELITIS_1° DOSIS`) ~ `POLIOMIELITIS_1° DOSIS`,
+      TRUE ~ as.Date(NA)),
+    
+
+    mes_4 = case_when(
+      !is.na(`POLIOMIELITIS_2° DOSIS`) ~ `POLIOMIELITIS_2° DOSIS`,
+      TRUE ~ as.Date(NA) ),
+    
+
+    mes_6 = case_when(
+      !is.na(`POLIOMIELITIS_3° DOSIS`) ~ `POLIOMIELITIS_3° DOSIS`,
+      TRUE ~ as.Date(NA) ),
+    
+
+    mes_12 = case_when(
+      !is.na(SRP_UNICA) ~ SRP_UNICA,
+      TRUE ~ as.Date(NA) ),
+
+    mes_18_HA = case_when(
+      !is.na(`HEPATITIS A_UNICA`) ~ `HEPATITIS A_UNICA`,
+      TRUE ~ as.Date(NA) ),
+    
+    mes_18_POLIO =  case_when(
+      !is.na(`POLIOMIELITIS_4° DOSIS`) ~ `POLIOMIELITIS_4° DOSIS`,
+      TRUE ~ as.Date(NA) ),
+      )
+
+sum(cohort2$mes_18_HA == cohort2$`HEPATITIS A_UNICA`, na.rm = T)
+
+```
+
+```{r}
+cohort2 %>% 
+  dplyr::filter(!is.na(POLIOMIELITIS_UNICA), !is.na(`POLIOMIELITIS_3° DOSIS`), !is.na(`POLIOMIELITIS_1° REFUERZO`)) %>% 
+  select(`POLIOMIELITIS_4° DOSIS`, `POLIOMIELITIS_3° DOSIS`, `POLIOMIELITIS_2° DOSIS`, `POLIOMIELITIS_1° DOSIS`,`POLIOMIELITIS_1° REFUERZO`, POLIOMIELITIS_UNICA) %>% 
+  View()
+```
+
+```{r}
+
+saveRDS(cohort2, file = "cohort2.rds")
+```
+
+```{r}
+#| eval: false
+#| include: false
+cohort2 <- readRDS("cohort2.rds")
+```
+
+### calculate timescohort 2019 - 2022
+
+```{r}
+
+
+## administrative censure
+fin_followup <- lubridate::ymd("2022-12-31")
+
+## schedule
+all_mes <- unique(c("mes_1_tbc", "mes_1_HB","mes_2", "mes_4", "mes_6", "mes_12", "mes_18_HA", "mes_18_POLIO"))
+
+cohort2_analisis <- cohort2 %>%  mutate(
+          
+
+          followup_24 = FECHA_NACIMIENTO %m+% months(24),
+          
+  
+          censura     = pmin(followup_24, fin_followup, na.rm = T),
+          
+          
+          across(                        
+            any_of(all_mes),
+            ~ if_else(                   
+              
+
+              !is.na(.x) & .x <= censura, 
+              1,                          
+              0),                         
+            
+            .names = "status_{.col}"      
+            
+          ), ## end across()
+          
+          
+
+          across(
+            any_of(all_mes),
+            ~ if_else(                   
+              
+              !is.na(.x) & .x <= censura,
+              
+              lubridate::time_length(interval(FECHA_NACIMIENTO, .x),
+                                     "months"), 
+              
+              lubridate::time_length(interval(FECHA_NACIMIENTO, censura), 
+                                     "months") ), ## ena if_else()
+            
+            .names = "time_{.col}"                
+            
+            
+          ) ## end across()
+          
+        )
+```
+
+```{r}
+
+saveRDS(cohort2_analisis, file = "cohort2_analisis.rds")
+```
+
+### pivot longer dataset
+
+```{r}
+
+cohort2_long <- cohort2_analisis %>%
+  
+  pivot_longer(
+    cols = matches("^(time|status)_"), 
+    
+    names_to = c(".value", "ESQUEMA"), 
+    
+    names_sep = "_mes_" )     %>%       
+  
+  filter(time >= 0) %>% 
+  
+  mutate(REG_RES     = as.factor(REG_RES),
+         PERTENENCIA = as.factor(PERTENENCIA),
+         
+         REG_RES = recode(REG_RES,
+                          "1" = "Tarapacá",
+                          "2" = "Antofagasta",
+                          "3" = "Atacama",
+                          "4" = "Coquimbo",
+                          "5" = "Valparaíso",
+                          "6" = "Región del Libertador Gral. Bernardo O'higgins",
+                          "7" = "Maule",
+                          "8" = "Bio-Bío",
+                          "9" = "Araucanía",
+                          "10" = "Los Lagos",
+                          "11" = "Aisén del Gral. Carlos Ibañez del Campo",
+                          "12" =  "Magallanes",
+                          "13" = "Metropolitana",
+                          "14" = "Los Ríos",
+                          "15" = "Arica y Parinacota",
+                          "16" = "Ñuble",
+                          "99" = "No indica")) %>% 
+
+  mutate(
+    
+    REG_RES     = forcats::fct_relevel(REG_RES,     "Metropolitana"),
+    AÑO_COHORTE = forcats::fct_relevel(AÑO_COHORTE, "Cohorte 2019"),
+    PERTENENCIA = forcats::fct_relevel(PERTENENCIA, "0")
+  ) %>% 
+  filter(!str_detect(ESQUEMA, "^18"))
+```
+
+```{r}
+
+saveRDS(cohort2_long, file = "cohort2_long.rds")
+```
+
+# WLW models to evaluate
+
+## model 1
+
+```{r}
+
+lista_cohortes_surv2 <- cohort2_long  %>%
+  split(.$AÑO_COHORTE)
+```
+
+```{r}
+#| eval: false
+
+
+m1_wlw <- map(lista_cohortes_surv2,
+                          function(df) {           
+  
+  modelo <- coxph(
+    
+
+    Surv(time, status) ~ PERTENENCIA + strata(ESQUEMA), 
+    data    = df,
+    cluster = RUN,     
+    robust  = TRUE
+  )
+  
+  return(modelo)
+})
+summary(m1_wlw)
+```
+
+```{r}
+#| eval: false
+saveRDS(m1_wlw, file = "m1_wlw.rds")
+```
+
+```{r}
+#| eval: false
+#| include: false
+#| 
+results_m1_wlw <- purrr::map_dfr(
+  
+ m1_wlw, 
+  
+  ~ broom::tidy(.x, 
+                exponentiate = TRUE, 
+                conf.int = TRUE),                
+  .id = "Cohorte"
+  ) %>% 
+  
+  select(Cohorte, term, estimate, conf.low, conf.high, p.value) %>% 
+  
+
+  rename(
+    Variable      = term,
+    HR            = estimate,
+    IC_Inferior   = conf.low,
+    IC_Superior   = conf.high,
+    Valor_P       = p.value
+  )
+
+print(results_m1_wlw)
+```
+
+```{r}
+#| eval: false
+#| include: false
+
+
+ggplot(resultados_modelos_year, 
+       aes(x = Cohorte, 
+           y = HR, 
+           group = 1)) +              
+  
+  geom_hline(yintercept = 1,          
+             linetype = "dashed",
+             color = "red") + 
+  
+  geom_point(size = 4,
+             color = "#2c3e50") +
+  
+  geom_errorbar(aes(                  
+    ymin = IC_Inferior, 
+    ymax = IC_Superior
+    ), 
+                width = 0.2,         
+                color = "#2c3e50"     
+    ) +  
+  
+  geom_line(color = "#2c3e50", 
+            alpha = 0.5) +            
+  
+  theme_minimal() +
+  
+  labs(
+    title = "Efecto de Pertenencia en el Cumplimiento de esquemas de vacunación",
+    subtitle = "Hazard Ratios (HR) e IC 95% por Cohorte",
+    y = "Hazard Ratio ",
+    x = "Año de Cohorte"
+  ) +
+  
+  theme(plot.title = element_text(face = "bold"))
+
+# ggsave(filename = "m1_wlw.jpeg", width = 10, height = 6, plot = last_plot())
+```
+
+# model 2
+
+```{r}
+
+m2_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE + strata(ESQUEMA), 
+    data    = cohort2_long,
+    cluster = RUN,    
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| eval: false
+saveRDS(m2_wlw, file = "m2_wlw.rds")
+```
+
+# model 3
+
+```{r}
+#| eval: false
+m3_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE * REG_RES + strata(ESQUEMA), 
+    data    = cohort2_long %>% dplyr::filter(REG_RES != "No indica") %>% droplevels(),
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| eval: false
+m3_wlw_mets <- mets::phreg(Surv(time, status) ~ AÑO_COHORTE * REG_RES + strata(ESQUEMA) + cluster(RUN), 
+                       data = cohort2_long)
+```
+
+# model 4
+
+```{r}
+#| eval: false
+m4_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA + strata(ESQUEMA), 
+    data    = cohort2_long,
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r }
+#| eval: false
+m4_wlw_mets <- mets::phreg(Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA + strata(ESQUEMA) + cluster(RUN), 
+                       data = cohort2_long)
+```
+
+```{r}
+#| eval: false
+saveRDS(m4_wlw, file = "m4_wlw.rds")
+```
+
+# model 5
+
+```{r}
+#| eval: true
+
+
+m5_wlw <- coxph(
+    
+    Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA + REG_RES + strata(ESQUEMA), 
+    data    = cohort2_long %>% dplyr::filter(REG_RES != "No indica") %>%  droplevels(),
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| eval: false
+m5_wlw_mets <- mets::phreg(Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA + REG_RES + strata(ESQUEMA) + cluster(RUN), 
+                       data = cohort2_long)
+```
+
+```{r}
+#| eval: true
+saveRDS(m5_wlw, file = "m5_wlw.rds")
+```
+
+# model 6
+
+```{r}
+#| eval: false
+m6_wlw <- coxph(
+    Surv(time, status) ~ AÑO_COHORTE * PERTENENCIA * REG_RES + strata(ESQUEMA), 
+    data    = cohort2_long %>% dplyr::filter(REG_RES != "No indica") %>%  droplevels(),
+    cluster = RUN,     
+    robust  = TRUE
+  )
+```
+
+```{r}
+#| eval: false
+saveRDS(m6_wlw, file = "m6_wlw.rds")
+```
+
+```{r}
+#| eval: false
+m6_wlw <- readRDS("m6_wlw.rds")
+```
+
+# long transformation
+
+```{r}
+#| eval: false
+#| include: false
+
+cond_cohort2_long <- cohort2_long %>% 
+  select(RUN, AÑO_COHORTE, REG_RES, PERTENENCIA, time, status, ESQUEMA) %>% 
+  
+  group_by(RUN) %>% 
+  
+  arrange(time,               
+          desc(status),        
+          .by_group = T) %>%  
+  
+  filter(                     
+    cumsum(status == 0) <= 1
+  ) %>% 
+  
+
+  mutate(
+    orden_cumplimiento = row_number(),
+    tstart             = lag(time, default = 0),
+    tstop              = time,
+    tstop              = if_else(tstart == tstop, tstop + 0.001, tstop)
+    ) %>% 
+
+  ungroup()
+```
+
+```{r}
+#| eval: false
+#| include: false
+#| 
+saveRDS(cond_cohort2_long, file = "cond_cohort2_long.RDS")
+```

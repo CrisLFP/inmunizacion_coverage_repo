@@ -1,142 +1,150 @@
 ---
-title: "Administración de datos inmunizaciones"
+title: "Data management"
 author: "SFA - CFP"
 format: html
 ---
 
-```{r message=F, include=F}
+```{r}
 rm(list = ls()); gc() 
 ```
 
-```{r message=F}
-library(haven)                 ## carga de datos
-library(readr)                 ## carga de datos 
-library(tidyverse)             ## administración de datos
-library(lubridate)             ## modificación de fechas
+```{r}
+library(haven)                 ## load data
+library(readr)                 ## load data
+library(tidyverse)             ## data management
+library(lubridate)             ## date management
 ```
 
-# Creación de BBDD Maestro RUN
+# Create data base ID master 
 
-Nota: En algún momento puedo hacer esto mismo para recuperar la previsión a partir de los EH.
-
-## Maestro de vacunas
+## Master vaccines
 
 ```{r}
-#| label:carga db original
+#| label:load original database
 #| eval: false 
 
 ## no es necesario correr este chunk.
 VACUNAS <- readr::read_delim("Vac2018_2022_encrip.csv",  
     delim = ";",                                  
-    escape_double = FALSE,  ## para no asumir el uso de comillas
-    trim_ws = TRUE)         ## quitar espacios en blanco
+    escape_double = FALSE,  
+    trim_ws = TRUE)         
 head(VACUNAS)
 
-## guardar df original como .RData
+## save database as an R archive
 save(VACUNAS, file = "VACUNAS_2018_2022.RData")
 rm("VACUNAS")
 ```
 
 ```{r}
-#| label: genera maestro de runs db vacunas M_VAC
+#| label: generate master id from VACUNAS database
 #| eval: true
 
-## Carga de datos
-load("VACUNAS_2018_2022.RData") ## carga de datos del archivo bruto en .RData
-dim(VACUNAS) # 8045979 
+## load data
+load("VACUNAS_2018_2022.RData")
+dim(VACUNAS)                   # n rows = 8045979 
 
 length(unique(VACUNAS$RUN))
 
-# --- LIMPIEZA DEMOGRÁFICA ---
-# Objetivo: Unificar datos estáticos por individuo (RUN)
+# --- demografic clean ---
+# Objetive: unify statistic data by subject (id )
 
-## vector con variables de pertenencia a un ppoo
+## vector with indigenous status variables
 vars_pueblos <- c("CyA_Conadi", "CI_Conadi", "RSH", "PERTENENCIA_MINSAL")
 
 
-## df con variables de pertenencia unificadas
+## df  with unify indigenous status variables 
 M_VAC <- VACUNAS %>% 
   
-  # Quitar la info relacionada con las vacunas, la agregaremos posteriormente. 
+  # remove info related with vaccines, will be added later 
   select(-COD_REGION,          -REGION,               -EDAD_AÑOS,
          -NOMBRE_VACUNA,       -DOSIS,                -FECHA_INMUNIZACION, 
          -VACUNA_ADMINISTRADA, -CRITERIO_ELEGIBILIDAD) %>% 
   
-  # Es un RUN que se repite 105056 veces; posiblemente corresponde a un 999999 o algo similar
+  # an ID is repeated 105056 veces; posibly correspond to an 999999999 or something else
   filter(
     RUN != "XXXXXXXXXXXXXXXXXXXXXXXXXXX") %>% # intencionally omited ID 
   mutate(
-    FECHA_NACIMIENTO = lubridate::ymd(FECHA_NACIMIENTO), ## formato year, month, day
+    FECHA_NACIMIENTO = lubridate::ymd(FECHA_NACIMIENTO), ## year, month, day format
     )  %>% 
   
-  # Filtro de nacimiento
+  # brith filter
   filter(year(FECHA_NACIMIENTO) >= 2018) %>% 
   
   mutate(
     RUN  = as.character(RUN), 
     SEXO = as.character(SEXO),
     
-    ## creacion de pertenencia minsal a partir de "Pertenece_a_un_pueblo_originario"
+    ## create ministry of health indigenous status from "Pertenece_a_un_pueblo_originario"
     PERTENENCIA_MINSAL = case_when(
       
-      ## pasar a minúscula y a las "si" asignar 1; a las "no" asignar 0
+      ## all characters in lowercase. if si, then 1, other case 0
       str_to_lower(Pertenece_a_un_pueblo_originario) == "si" ~ 1,
       str_to_lower(Pertenece_a_un_pueblo_originario) == "no" ~ 0,
       TRUE ~ NA_real_
     ),
-    # Imputar 0 a valores NAs de las 4 variables de pertenencia
+    
+    # impute 0 to NAs in the indigenous status variables
     across(all_of(vars_pueblos),  ~ replace_na(., 0)),
     
-    # PERTENENCIA: crear una única variable de pertenencia por RUN (por atención)
+    # PERTENENCIA: create a unique indigenous status variable for each RUN (id )
     PERTENENCIA = if_any(all_of(vars_pueblos), ~ . == 1),
-    .keep = "unused"        ## quitar variables originales que dan origen a PERTENENCIA
+    .keep = "unused"        ## remove original indigenous status variables
 
     ) %>%   
   
-    # FECHA_NACIMIENTO: Se reemplaza por la moda para eliminar typos. con add_count() crea la columna frecuencia que indica cuantas vaces aparece cada fecha de nac para un mismo run
+    # FECHA_NACIMIENTO: 
     add_count(RUN, FECHA_NACIMIENTO, name = "frecuencia") %>%
   
-    # agrupar df por run  para prox operaciones
+    # group df by RUn (ID) for next steps 
     group_by(RUN) %>%
   
     summarise(
-      # Nos quedamos con la más frecuente (Moda) -> calculada en add_count()
+      
+      # leep the mode birth date
       FECHA_NACIMIENTO = FECHA_NACIMIENTO[which.max(frecuencia)],
 
-      # SEXO: si alguna vez fue Hombre/Mujer, se queda con eso
+      # SEXO: if in anytime the child was classified as male or female, stay whit that 
       SEXO = case_when(
         any(SEXO == "Hombre")      ~ "HOMBRE",
         any(SEXO == "Mujer")       ~ "MUJER",
         any(SEXO == "Intersexual") ~ "INTERSEXUAL",
-        TRUE                       ~ "NO INFORMADO"), ## otros casos dejar como "NO INFORMADO"
+        TRUE                       ~ "NO INFORMADO"), ## otehr cases "NO INFORMADO"
     
-      # PERTENENCIA: Lógica de Acumulación (MAX)
-      # Si en alguna fila pertenencia salió TRUE, el inividuo final queda como 1. T = 1; F = 0.
+      # PERTENENCIA: cumultative logic (MAX)
+      # if anytime the child was TRUE in indigenous status, stay with that
       PERTENENCIA = max(PERTENENCIA)
     ) %>%
   
     ungroup()
 
-## guardar RDS maestro de vacunas
-saveRDS(M_VAC, file = "maestro_vacunas.RDS")
+## save data base master id
+saveRDS(M_VAC, file = "maestro_vacunas.rds")
 dim(M_VAC) ## 991315
 ```
 
-## Maestro de nacimientos
+## Masters births
 
 ```{r}
-#| label: genera maestro de runs db nacimientos M_NAC 
+#| label: create master data base of births 
 #| eval: true
 
 
-## Carga de datos
-load("nacimientos.RData") ## carga de datos del archivo bruto en RData.
+## load data
+load("nacimientos.RData")
 dim(nacimientos)
-# --- LIMPIEZA DEMOGRÁFICA ---
-# Objetivo: Unificar datos estáticos por individuo (RUN)
 
-## vector con variables de pertenencia a un ppoo
-vars_pueblos <- c("CyA_Conadi", "CI_Conadi", "RSH", "CyA_Conadi_MADRE", "CI_Conadi_MADRE", "RSH_MADRE")
+# --- demographic clean ---
+# Objetivo: unify statistic data for each children
+
+## vector with indigenous status variables
+vars_pueblos <- c(
+  
+  ## children variables
+  "CyA_Conadi", "CI_Conadi", "RSH",  
+  
+  ## mother variables
+  "CyA_Conadi_MADRE", "CI_Conadi_MADRE", "RSH_MADRE")
+
 
 M_NAC <- nacimientos %>% 
   
@@ -148,36 +156,39 @@ M_NAC <- nacimientos %>%
         SEXO  == 3  ~ "INTERSEXUAL",
         TRUE        ~ "NO INFORMADO"),
 
-    FECHA_NACIMIENTO = ymd(FECHA_NAC), ## fromato year, month, day
+    FECHA_NACIMIENTO = ymd(FECHA_NAC), ## year, month, day format
     
-    # Imputamos 0 a NAs de las 6 variables de pertenencia
+    # impute 0 to NAs in the indigenous status variables
     across(all_of(vars_pueblos), ~ replace_na(., 0)),
     
-    # PERTENENCIA: Se crea una única variable de pertenencia por RUN
+    # PERTENENCIA: create a unique indigenous status variable for each RUN (id )
     PERTENENCIA = if_any(all_of(vars_pueblos), ~ . == 1) %>% as.integer(),
     .keep = "unused"
 
     ) %>%  
   
-  # Seleccionamos variables del nivel individual del RN y la madre
+  # Seleccionamos variables
   select(RUN, SEXO, FECHA_NACIMIENTO, PERTENENCIA, COMUNA_N, REG_RES, RUN_M)
   
-saveRDS(M_NAC, file = "maestro_nacimientos.RDS")
+
+## save data base master id
+saveRDS(M_NAC, file = "maestro_nacimientos.rds")
 dim(M_NAC) ## 994301
 ```
 
 ## Maestro RUNs nacimientos-vacunas
 
 ```{r}
-#| label: enlaza M_VAC x M_NAC generando M_RUN
+#| label: link M_VAC x M_NAC and created M_RUN
 #| eval: true
 
+## load data
+M_VAC <- readRDS("maestro_vacunas.rds")
+M_NAC <- readRDS("maestro_nacimientos.rds")
 
-M_VAC <- readRDS("maestro_vacunas.RDS")
-M_NAC <- readRDS("maestro_nacimientos.RDS")
 
 M_RUN <- M_NAC %>% 
-  # 1. Match Directo: Traemos la pertenencia del niño si su RUN coincide
+  # 1. Direct Match: bring indigenous staus if run(id) match 
   left_join(
     M_VAC %>% select(RUN, 
                      PERTENENCIA_DIR = PERTENENCIA, 
@@ -185,7 +196,7 @@ M_RUN <- M_NAC %>%
     by = "RUN"
   ) %>% 
   
-  # 2. Match Rescate: Traemos la pertenencia si está anotado con el RUN de la mamá y si su fecha de nacimiento coincide
+  # 2. Rescue Match Rescate: bring indigenous status if is registred with mother id and if birth date match 
   left_join(
     M_VAC %>% select(RUN, 
                      FECHA_NACIMIENTO, 
@@ -195,7 +206,7 @@ M_RUN <- M_NAC %>%
            "FECHA_NACIMIENTO" = "FECHA_NACIMIENTO")
   ) %>% 
   
-  # 3. Propagación del 1 segpun las varibales PERTENENCIA, PERTENENCIA_DIR y PERTENENCIA_RESC
+  # 3. spread indigenus staus from variables PERTENENCIA, PERTENENCIA_DIR y PERTENENCIA_RESC
   mutate(
     PERTENENCIA = pmax( 
       PERTENENCIA,      # Pertenencia en Nacimientos
@@ -204,36 +215,38 @@ M_RUN <- M_NAC %>%
       na.rm = TRUE      # quitar NAs 
     ),
     
-    # Asegurar que queden 0 en lugar de NA si no se encontró nada
+    # chaech zero instead NAs if no match
     PERTENENCIA = replace_na(PERTENENCIA, 0),
     
-    ## dejar comunas y códigos de region como enteros
+    ## let comunas and regiones codes as integer
     COMUNA_N = (ifelse(COMUNA_N == 99999, NA, COMUNA_N) %>% as.integer()),
     REG_RES  = (ifelse(COMUNA_N == 99,    NA, REG_RES)  %>% as.integer()),
     
-    # Pre-calculamos si la fecha coincide de nacimiento coincide con el nacimiento registros en inmunizaciones, para usarlo abajo
+    # Pre-calculous birth date if match
     match_fecha = (FECHA_NACIMIENTO == FECHA_NACIMIENTO_V) & !is.na(FECHA_NACIMIENTO_V)
   ) %>% 
   
-  # 3. Filtrado condicional en duplicados
-  add_count(RUN) %>%  ## contar cuantas filas hay por run
-  group_by(RUN) %>%   ## agrupar por run
+  # 3. condition filter for duplicated 
+  add_count(RUN) %>%  ## count number of rows for run(id) 
+  group_by(RUN) %>%   ## grouo by runt(id)
   
   filter(
-    # CASO A: si n=1 -> se queda siempre
+    
+    # case  A: si n=1 -> always keep
     n == 1 |
       
-    # CASO B: si n>1 -> aplicamos reglas de desempate:
-    # 1. Prioridad: Se queda la fila que coincide con vacunas. si está repetido el run, dejar la fecha de match_fecha
+    # case B: si n>1 -> apply tie-breaker rules
+    # 1. Priority: Keep the row that matches the vaccination record. If the RUN (ID number) is duplicated, retain the date from `match_fecha`.
     (n > 1 & match_fecha)
     ) %>% 
   
-  ungroup() %>%  ## quitar agrupamiento
+  ungroup() %>% 
   
-  # 4. Limpieza: Borramos las columnas auxiliares
+  # 4. clean, reamov aux variables
   select(-PERTENENCIA_DIR, -PERTENENCIA_RESC, -FECHA_NACIMIENTO_V, -n, -match_fecha)  
 
-saveRDS(M_RUN, file = "maestro_run.RDS")
+## save data base
+saveRDS(M_RUN, file = "maestro_run.rds")
 dim(M_RUN) ## 994278
 ```
 
@@ -241,30 +254,30 @@ dim(M_RUN) ## 994278
 #| label:  revisa posibles RUNs duplicados
 #| eval: true
 
-# 1. Detectamos RUNs repetidos y resumimos dónde están las diferencias
+# 1. check repeates RUNs(ids) and summarize differences 
 diagnostico_conflictos <- M_RUN %>%
   add_count(RUN) %>% 
-  filter(n > 1) %>% # Nos quedamos solo con los repetidos
+  filter(n > 1) %>% # stay only repeated
   
   group_by(RUN) %>% 
   summarise(
     registros = n(),
     
-    # Chequeamos si hay variabilidad interna en las columnas clave
-    # (TRUE si hay conflicto, FALSE si son idénticas)
+    #chech internal variability 
+    # (TRUE if any trouble, FALSE if equal)
     difiere_fecha       = n_distinct(FECHA_NACIMIENTO) > 1,
     difiere_sexo        = n_distinct(SEXO) > 1,
     difiere_pertenencia = n_distinct(PERTENENCIA) > 1 
   ) %>% 
   
-  # Filtramos para ver solo los que tienen diferencias reales de contenido
-  # (Si todo es FALSE, son filas clonadas idénticas)
+  # filter for real differences 
+  # (if everything if false, are cloned rows)
   filter(difiere_fecha | difiere_sexo | difiere_pertenencia)
 
-# 2. Vemos el resumen numérico
+# 2. check summary
 print(diagnostico_conflictos)
 
-# 3. Vemos el detalle de los casos
+# 3. check in detail
 casos_conflictivos <- M_RUN %>% 
   filter(RUN %in% diagnostico_conflictos$RUN) %>% 
   arrange(RUN) %>% 
@@ -274,11 +287,11 @@ View(casos_conflictivos)
 
 casos_conflictivos$PERTENENCIA %>% table() %>% prop.table()
 
-#No hay casos conflictivos.
+## no troubled cases
 ```
 
 ```{r}
-#| label:  checkeo general de M_RUN
+#| label:  general check of M_RUN
 #| eval: true
 
 
@@ -286,16 +299,16 @@ dplyr::glimpse(M_RUN)
 
 M_RUN %>%
   summarise(
-    # Calcula el porcentaje de NAs por columna
+    # calculate NA %
     across(everything(), ~ mean(is.na(.)) * 100) 
   )
 
 M_RUN %>% summary()
 ```
 
-Nota: M_VAC La base de datos está completa, tiene 991.315 individuxs cuya información está completa para todas las variables excepto comuna de nacimiento y región de residencia de la madre al nacimiento.
+Note: The M_VAC database is complete; it contains 991,315 individuals for whom information is complete for all variables, with the exception of the commune of birth and the mother’s region of residence at the time of birth.
 
-# Enlace de información relevante de inmunizaciones y maestro RUN
+# Link to relevant immunization information and the RUN master record
 
 ```{r}
 #| label:  carga M_RUN
@@ -304,61 +317,55 @@ Nota: M_VAC La base de datos está completa, tiene 991.315 individuxs cuya infor
 M_RUN <- readRDS("maestro_run.RDS")
 ```
 
-## Limpieza inmunizaciones
+## clean vacination
 
 ```{r }
-#| label: limpieza db inmunizaciones vars vacuna dosis fecha y crea M_VAC_DOSIS
+#| label: Immunization records: vaccine, dose, and date; create MVAC dose entry.
 #| eval: true
 
 
-## Carga de datos
-load("VACUNAS_2018_2022.RData") ## carga de datos del archivo bruto en RData.
+## load data
+load("VACUNAS_2018_2022.RData") 
 
 M_VAC_DOSIS <- VACUNAS %>% 
   
-  ## dejar los RUN de M_VAC_DOSIS que coinciden co M_RUN$RUN
+  ## stay with RUN(id) from M_VAC_DOSIS that match with M_RUN$RUN 
   filter(RUN %in% M_RUN$RUN) %>% 
   
-  ## seleccionar columnas importantes
+  ## select
   select(RUN, VACUNA_ADMINISTRADA, CRITERIO_ELEGIBILIDAD, NOMBRE_VACUNA, DOSIS, FECHA_INMUNIZACION) %>% 
   
   filter(
       
-    ## VACUNA ADMINISTRADAS
+    ## administration vaccine
     VACUNA_ADMINISTRADA == "SI",
     
-    ## quitar CRIITERIO_ELEGIBILIDAD que no aplican al estudio
+    ## remove CRIITERIO_ELEGIBILIDAD that no apply to study
     !(CRITERIO_ELEGIBILIDAD %in% c(
-      #"Casos especiales", "Contacto epidemiológico", "Contacto Epidemiológico E. Hansen",
+      
        "1º básico", "Funcionario de salud y puestos fronterizos", "Otros cursos dosis pendientes", "VVS", "Hepatitis C", "Ley Ricarte Soto", "VVS por decreto")
       ),
     
-    ## quitar DOSIS que no aplican al estudio
-    !(DOSIS %in% c("0.05 ml", "0.1 ml", "EPRO")) #,
-    
-    ## AÑO NACIMIENTO o EDAD (necesita cumplir sólo 1, permite verificar errores)
-    #(year(FECHA_NACIMIENTO) >= 2017 | EDAD_AÑOS <= 2)
-    # no incluimos año de nacimiento porque el cruce con el maestro hace esta verificación
-    
-    ## 
+    ## remove DOSIS (doses) no apply for study
+    !(DOSIS %in% c("0.05 ml", "0.1 ml", "EPRO"))
     ) %>%
 
     
   mutate ( 
 
-## 1. Creación de nuevas variable aque agrupan niveles de variables previas
+## 1. Creation of new variables that group together levels of existing variables
   
-  ## 1. crear nueva variable factor: PATÓGENO, que agrupa a las vacunas de la variable NOMBRE_VACUNA
+  ## 1. create a new factor variable, PATÓGENO, which groups the vaccines from the NOMBRE_VACUNA variable
   PATOGENO = factor(
     case_when(
     
       ## TBC
       NOMBRE_VACUNA %in% c("BCG_maternidad", "Vacuna BCG") ~ "TUBERCULOSIS",
     
-      ## SARAMPIÓN-RUBEOLA-PAPERAS
+      ## MMR
       NOMBRE_VACUNA %in% c("Vacuna SRP (trivirica) Monodosis", "Vacuna SRP (trivirica) Multidosis") ~ "SRP",
     
-      ## las vacunas polio y pentavalente se usaron hasta 2018 en paralelo al uso de la hexavalente; de 2019 ya queda solo hexavalente
+      ## Hexavalent
       NOMBRE_VACUNA %in% c("Hexavalente", "Hexavalente (sector privado)", "Pentavalente", "Polio oral trivalente", "Polio oral bivalente (bOPV)", "Polio inactivada inyectable (sector privado)", "Polio inactivada inyectable", "VACUNA POLIOMIELITIS  INACTIVADA") ~ "POLIOMIELITIS",
     
       ## HEPATITIS A
@@ -368,47 +375,48 @@ M_VAC_DOSIS <- VACUNAS %>%
       NOMBRE_VACUNA %in% c("Hepatitis B pediátrica","Hepatitis B pediátrica (sector privado)", "Hepatitis B_maternidad") ~"HEPATITIS B") ),
 
   
-   ## 2. crear nueva variable factor: DOSIS_MODIF, que agrupa a las dosis de la variable DOSIS
+   ## 2. create a new factor variable, DOSIS_MODIF, which groups the doses from the variable DOSIS
   DOSIS = factor(
     case_when(
      
-      ## PRIMERA DOSIS 
+      ## first dose 
       DOSIS %in% c("1° dosis", "1° Dosis", "1ra dosis (programática)") ~ "1° DOSIS",
      
-      ## PRIMERA DOSIS DE REFUERZO 
+      ## first booster dose
       DOSIS %in% c("1er refuerzo", "1er Refuerzo", "1er refuerzo (programática)") ~ "1° REFUERZO",
     
-      ## DOSIS UNICA
+      ## unique dose
       DOSIS %in% c("Única", "Única (programática)", "Única (no programática)") ~ "UNICA",
     
-      ## 2 DOSIS
+      ## seccond dose
       DOSIS %in% c("2° dosis", "2° Dosis", "2da dosis (programatica)") ~ "2° DOSIS",
     
-      ## 3 DOSIS
+      ## third dose
       DOSIS %in% c("3° dosis", "3° Dosis") ~"3° DOSIS",
    
-      ## las dosis que quedan son de la hepatitis B
+      ## other are UNICA
       is.na(DOSIS) ~ "UNICA") )) %>% 
   
-  droplevels.data.frame() %>%  ## quitar niveles que no se usan
+  droplevels.data.frame() %>%  
   
-  ## quitar variables auxiliares
+  ## remove aux variables
   select(-NOMBRE_VACUNA, -VACUNA_ADMINISTRADA, -CRITERIO_ELEGIBILIDAD) %>% 
   
-  ## agrupar por RUN
+  ## grouo by run(id)
   group_by(RUN) %>% 
   
-  ## pivotear información
-  pivot_wider(                           ## para cada combinación de niveles de PATOGENO-DOSIS, dejar en la celda la fecha de inmunización
+  ## pivot data base
+  pivot_wider(                           ## For each combination of PATHOGEN-DOSE levels, enter the date of immunization in the cell
     names_from = c("PATOGENO", "DOSIS"),
     values_from = FECHA_INMUNIZACION,
     
-    ## en caso de que exista más de una fecha para una combinación de PATOGENO-DOSIS (vacunado + de una vez con la misma dosis), se dejará la fecha más antigua.
+## In cases where there is more than one date for a given PATHOGEN-DOSE combination (i.e., an individual vaccinated more than once with the same dose), the earliest date shall be retained.
     values_fn = list(FECHA_INMUNIZACION = min),
     values_fill = NA) %>% 
   
   ungroup()
 
+## ave data base
 saveRDS(M_VAC_DOSIS, "maestro_vacunadosis.RDS")
 dim(M_VAC_DOSIS) ## 983910
 ```
@@ -421,7 +429,7 @@ dim(M_VAC_DOSIS) ## 983910
 M_VAC_DOSIS <- readRDS("maestro_vacunadosis.RDS")
 ```
 
-## Integración maestro RUN x inmunicaciones
+## RUN Master Integration x Immunizations
 
 ```{r}
 #| label: creacion de cohorte de vacunacion completa COHORTE_VAC
@@ -434,13 +442,14 @@ M_RUN <- readRDS("maestro_run.RDS")
 COHORTE_VAC <- M_RUN %>% 
   left_join(M_VAC_DOSIS) %>% 
   mutate(
-    # Si la fecha de vacuna es menor a la de nacimiento, se reemplaza por la de nacimiento.
+    # If the vaccination date is earlier than the birth date, it is replaced by the birth date.
     TUBERCULOSIS_UNICA = dplyr::if_else(TUBERCULOSIS_UNICA < FECHA_NACIMIENTO,
-                                 true = FECHA_NACIMIENTO,      ## se cumple la cond -> reemplazar por nacimineto
-                                 false = TUBERCULOSIS_UNICA,   ## no se cumple la cond -> mantener tbc
-                                 missing = TUBERCULOSIS_UNICA) ## si hay datos perdido -> mant tbc (nulo)
+                                 true = FECHA_NACIMIENTO,      
+                                 false = TUBERCULOSIS_UNICA,   
+                                 missing = TUBERCULOSIS_UNICA) 
   )
 
+## save data base
 saveRDS(COHORTE_VAC, "COHORTE_VAC_full.RDS")
 dim(COHORTE_VAC) ##  994278
 ```
@@ -453,25 +462,25 @@ COHORTE_VAC <- readRDS("COHORTE_VAC_full.RDS") ## 994278
 ```
 
 ```{r}
-#| label: revisa errores en fecha de vacunación
+#| label: check errors
 #| eval: true
 
 
 COHORTE_VAC %>% 
   select(RUN, PERTENENCIA, FECHA_NACIMIENTO, TUBERCULOSIS_UNICA, `POLIOMIELITIS_1° DOSIS`, POLIOMIELITIS_UNICA, `SRP_1° DOSIS`, SRP_UNICA) %>% 
-  filter(TUBERCULOSIS_UNICA < FECHA_NACIMIENTO) %>%  ## evaluar el la condición del bloque anterior
-  mutate(difdate = (TUBERCULOSIS_UNICA - FECHA_NACIMIENTO), ## variable dif date que resta tbc- nacimiento, deja solo días
-         .before = "TUBERCULOSIS_UNICA") %>% View           ## deja la nueva varuable antes de tbc
+  filter(TUBERCULOSIS_UNICA < FECHA_NACIMIENTO) %>% 
+  mutate(difdate = (TUBERCULOSIS_UNICA - FECHA_NACIMIENTO), 
+         .before = "TUBERCULOSIS_UNICA") %>% View           
 ```
 
 ```{r}
-#| label:  porcentaje de inmunizadxs
+#| label:  percentage of immunized
 #| eval: true
 
 
-paste0("Tenemos ", nrow(M_RUN), " nacidxs vivxs y ", nrow(M_VAC_DOSIS), " personas vacunadas, es decir, ", (round(nrow(M_VAC_DOSIS)/nrow(M_RUN), 4) * 100), "% de nacidxs en el período que recibieron alguna vacuna teniendo 2 años o menos.") %>% cat()
+paste0("We have ", nrow(M_RUN), " live births and ", nrow(M_VAC_DOSIS), " vaccinated individuals, i.e., ", (round(nrow(M_VAC_DOSIS)/nrow(M_RUN), 4) * 100), "% of children born during the period received at least one vaccine at age 2 or younger.") %>% cat()
 
-# Tenemos 994278 nacidxs vivxs y 983910 personas vacunadas, es decir, 98.96% de nacidxs en el período que recibieron alguna vacuna teniendo 2 años o menos
+# We have 994278 live births and 983910 vaccinated individuals, i.e., 98.96% of children born during the period received at least one vaccine at age 2 or younger.
 
 COHORTE_VAC %>% summary()
 ```
@@ -479,7 +488,7 @@ COHORTE_VAC %>% summary()
 Tenemos `r nrow(M_RUN)` nacidxs vivxs y `r nrow(M_VAC_DOSIS)` personas vacunadas, es decir, `r round(nrow(M_VAC_DOSIS)/nrow(M_RUN), 4) * 100`% de nacidxs en el período que recibieron alguna vacuna teniendo 2 años o menos. 
 
 ```{r}
-#| label:  creacion de cohorte de vacunacion solo primera o unica dosis COHORTE_VAC_min
+#| label:  creation of a vaccination cohort consisting only of the first or single dose COHORTE_VAC_min
 #| eval: true
 
 
@@ -492,13 +501,12 @@ COHORTE_VAC_min <- COHORTE_VAC %>%
          `SRP_1° DOSIS`, SRP_UNICA) %>%
   mutate(
     TUBERCULOSIS = TUBERCULOSIS_UNICA,
-    
-    # POLIOMIELITIS y SRP: La fecha más antigua entre 1° Dosis y Única
     POLIOMIELITIS = pmin(`POLIOMIELITIS_1° DOSIS`, `POLIOMIELITIS_UNICA`, na.rm = TRUE),
     SRP           = pmin(`SRP_1° DOSIS`, `SRP_UNICA`, na.rm = TRUE), 
     .keep = "unused"
   ) 
 
+## save data base
 saveRDS(COHORTE_VAC_min, "COHORTE_VAC_min.RDS")
 dim(COHORTE_VAC_min)
 ```
@@ -512,91 +520,74 @@ COHORTE_VAC_min <- readRDS("COHORTE_VAC_min.RDS")
 ```
 
 
-# Calculo de cobertura con las diferentes fuentes
+# Coverage calculation using the different sources
 
 ```{r}
-#| label: calculo de coberturas
+#| label: calculate coverage
 #| eval: true
 
 
-## Reconstruye las variables de pertenencia de vacunas SIN colapsarlas,
-## replicando la limpieza de M_VAC (filtro de RUN, año >= 2018, fecha modal)
-
-## cargar vacunas (numeradores)
+## load vacunas (numerator)
 load("VACUNAS_2018_2022.RData")
 
 vars_vac <- c("CyA_Conadi", "CI_Conadi", "RSH", "MINSAL")
 
 PERT_VAC <- VACUNAS %>% 
   
-  ## variables de interes
+  
   select(RUN, FECHA_NACIMIENTO, CyA_Conadi, CI_Conadi, RSH,
          Pertenece_a_un_pueblo_originario) %>% 
   
-  ## quitar rut erroneo 
+
   filter(
     RUN != "XXXXXXXXXXXXXXXXXXXXX") %>%  ## intencionally omited ID
-  
-  ## fometo ymd de fecha de nacimiento
+
   mutate(FECHA_NACIMIENTO = ymd(FECHA_NACIMIENTO)) %>% 
   
-  ## quitar a los nacidos antes del 2028
   filter(year(FECHA_NACIMIENTO) >= 2018) %>% 
   
-  ## cambios varios
   mutate(
     
-    ## rut como character
     RUN    = as.character(RUN),
-    
-    ## variable pertenencia MINSAL
+
     MINSAL = case_when(
-      ## volver a minuscula la variable, si es "si", volver a 1
+
       str_to_lower(Pertenece_a_un_pueblo_originario) == "si" ~ 1,
-      ## volver a minuscula la variable, si es "no", volver a 0
+
       str_to_lower(Pertenece_a_un_pueblo_originario) == "no" ~ 0,
-      ## cualquier otro caso dejar como NA_real_
+
       TRUE ~ NA_real_),
     
-    ## NA -> 0, luego 1 si == 1
+
     across(all_of(vars_vac), ~ as.integer(replace_na(. == 1, FALSE)))
   ) %>% 
-  
-  ## añadir frecuencia de RUN y fecha de nacimiento
+
   add_count(RUN, FECHA_NACIMIENTO, name = "frecuencia") %>%
   
-  ## agrupar por run
   group_by(RUN) %>% 
   
-  ## resumir
   summarise(
     FECHA_NACIMIENTO = FECHA_NACIMIENTO[which.max(frecuencia)],
-    across(all_of(vars_vac), max),       ## acumulación (MAX) por fuente
+    across(all_of(vars_vac), max),       
     .groups = "drop")
 
-## adm lista, remover df orignal
 rm(VACUNAS)
 
 
 
-## cargar nacimientos (denominadores)
+## load births (denominator)
 load("nacimientos.RData")
 
 vars_nac <- c("CyA_Conadi", "CI_Conadi", "RSH",
               "CyA_Conadi_MADRE", "CI_Conadi_MADRE", "RSH_MADRE")
 
 PERT_NAC <- nacimientos %>% 
-  ## cambios varios
   mutate(
-    ## run a character
     RUN              = as.character(RUN),
-    ## fehca en YYMMDD
     FECHA_NACIMIENTO = ymd(FECHA_NAC),
-    ## NA -> 0, luego 1 si == 1
     across(all_of(vars_nac), ~ as.integer(replace_na(. == 1, FALSE)))
   ) %>% 
   
-  ## por RUN + fecha para desempate de duplicados hecho en M_RUN
   group_by(RUN, FECHA_NACIMIENTO) %>% 
   
   summarise(across(all_of(vars_nac), max), .groups = "drop")
@@ -604,29 +595,23 @@ PERT_NAC <- nacimientos %>%
 rm(nacimientos)
 
 
-## datos del primer análisis
+## first analysis data
 COHORTE_VAC_min <- readRDS("COHORTE_VAC_min.RDS")
 
-## a COHORTE_VCAC_min pegarle PERT_NAc pata mantener la definicion de inmunizado
 COHORTE_FUENTES <- COHORTE_VAC_min %>% 
   
-  # Nacimientos (mismo RUN y fecha que quedó en M_RUN)
   left_join(PERT_NAC, by = c("RUN", "FECHA_NACIMIENTO")) %>% 
   
-  # Vacunas: match directo (sufijo _VD)
   left_join(
     PERT_VAC %>% select(RUN, all_of(vars_vac)) %>% 
       rename_with(~ paste0(.x, "_VD"), all_of(vars_vac)),
     by = "RUN") %>% 
   
-  # Vacunas: match rescate por RUN de la madre + fecha (sufijo _VR)
   left_join(
     
-    ## pertenencias desgregadas
     PERT_VAC %>% rename_with(~ paste0(.x, "_VR"), all_of(vars_vac)),
     by = c("RUN_M" = "RUN", "FECHA_NACIMIENTO")) %>% 
-  
-  ## variables de pertenecia desgregadas
+
   mutate(
     F_CONADI_CyA       = pmax(CyA_Conadi, CyA_Conadi_VD, CyA_Conadi_VR, na.rm = TRUE),
     F_CONADI_CI        = pmax(CI_Conadi,  CI_Conadi_VD,  CI_Conadi_VR,  na.rm = TRUE),
@@ -642,15 +627,18 @@ COHORTE_FUENTES <- COHORTE_VAC_min %>%
   select(RUN, FECHA_NACIMIENTO, REG_RES,
          TUBERCULOSIS, POLIOMIELITIS, SRP, starts_with("F_"))
 
-## VALIDACIÓN: la unión de todas las fuentes debe reproducir PERTENENCIA exactamente
 COHORTE_FUENTES %>% 
   mutate(UNION = pmax(F_CONADI_CyA, F_CONADI_CI, F_RSH, F_MINSAL,
                       F_CONADI_CyA_MADRE, F_CONADI_CI_MADRE, F_RSH_MADRE)) %>% 
   summarise(discordantes = sum(UNION != F_COMBINADA))   ## debería ser 0
 
 
+## save data
 saveRDS(COHORTE_FUENTES, "COHORTE_FUENTES.RDS")
+```
 
+
+```{r}
 options(scipen = 999)
 
 PROP_FUENTES <- COHORTE_FUENTES %>% 
@@ -660,19 +648,19 @@ PROP_FUENTES <- COHORTE_FUENTES %>%
                names_to = "FUENTE", values_to = "INDIGENA") %>% 
   group_by(FUENTE, COHORTE) %>% 
   summarise(
-    nacidos    = n(),                      ## denominador: todxs lxs nacidxs del año
-    indigenas  = sum(INDIGENA),            ## identificadxs como indígenas por la fuente
+    nacidos    = n(),                      
+    indigenas  = sum(INDIGENA),            
     proporcion = indigenas / nacidos * 100,
     .groups = "drop")
 
-## Cuántos niños identifica cada fuente (útil para el texto y el flujo RECORD)
+
 COHORTE_FUENTES %>% 
   mutate(COHORTE = year(FECHA_NACIMIENTO)) %>% 
   filter(COHORTE %in% 2018:2022) %>% 
   summarise(across(starts_with("F_"),
                    list(n = sum, pct = ~ round(mean(.) * 100, 2))))
 
-## Tabla ancha para el manuscrito: cobertura indígena vs no indígena por fuente
+
 COB_FUENTES %>% 
   mutate(INDIGENA = if_else(INDIGENA == 1, "Indigenous", "Non-indigenous")) %>% 
   select(FUENTE, PATOGENO, COHORTE, INDIGENA, cobertura) %>% 
@@ -680,4 +668,3 @@ COB_FUENTES %>%
   mutate(Gap = Indigenous - `Non-indigenous`) %>% 
   arrange(PATOGENO, COHORTE, FUENTE)
 ```
-
